@@ -1,0 +1,8 @@
+resources:
+  dashboards:
+    pharma_scm_control_tower:
+      display_name: "Pharma Supply Chain Control Tower"
+      file_path: ../src/dashboards/pharma_scm_control_tower.lvdash.json
+      warehouse_id: ${var.warehouse_id}
+      dataset_catalog: ${var.catalog}
+      dataset_schema: ${var.schema}

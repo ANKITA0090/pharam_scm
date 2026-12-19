@@ -1,0 +1,3930 @@
+{
+  "datasets": [
+    {
+      "name": "m_header",
+      "displayName": "Medicine summary",
+      "queryLines": [
+        "SELECT r.medicine_name, m.therapeutic_class, m.dosage_form, m.pack_description,\n",
+        "       CASE WHEN m.essential_medicine THEN 'Yes' ELSE 'No' END AS essential,\n",
+        "       r.risk_band, r.max_stockout_prob, r.dcs_high_risk, r.min_days_of_supply, r.network_cover_weeks,\n",
+        "       r.top_reasons, c.components, c.components_short\n",
+        "FROM gold_medicine_risk r\n",
+        "JOIN silver_medicine m USING (medicine_id)\n",
+        "JOIN (SELECT rc.medicine_id, COUNT(*) AS components,\n",
+        "             SUM(CASE WHEN p.priority <= 2 THEN 1 ELSE 0 END) AS components_short\n",
+        "      FROM silver_recipe rc LEFT JOIN gold_mrp_plan p USING (ingredient_id)\n",
+        "      GROUP BY rc.medicine_id) c USING (medicine_id)\n"
+      ]
+    },
+    {
+      "name": "m_dc_risk",
+      "displayName": "Risk by distribution center",
+      "queryLines": [
+        "SELECT m.medicine_name, p.facility_id, f.city AS dc_city, p.stockout_prob, p.risk_band, p.days_of_supply,\n",
+        "       p.usable_packs, p.network_cover_weeks, p.rm_min_cover_weeks, p.rm_constraining_ingredient, p.risk_reasons\n",
+        "FROM gold_stockout_predictions p\n",
+        "JOIN silver_medicine m USING (medicine_id)\n",
+        "JOIN silver_facility f USING (facility_id)\n",
+        "ORDER BY p.stockout_prob DESC\n"
+      ]
+    },
+    {
+      "name": "m_trend",
+      "displayName": "Weekly demand and stock",
+      "queryLines": [
+        "SELECT m.medicine_name, i.facility_id, i.week_start, i.demand_packs, i.fulfilled_packs, i.unmet_packs,\n",
+        "       i.usable_packs, i.expiring_30d_packs, CAST(i.stockout_flag AS INT) AS stockout\n",
+        "FROM silver_fg_inventory_weekly i\n",
+        "JOIN silver_medicine m USING (medicine_id)\n",
+        "WHERE i.facility_id <> 'PLANT_NJ'\n"
+      ]
+    },
+    {
+      "name": "m_fg_lots",
+      "displayName": "Finished lots on hand",
+      "queryLines": [
+        "SELECT m.medicine_name, l.facility_id, l.fg_lot_id, l.manufacture_date, l.expiry_date, l.qty_on_hand,\n",
+        "       datediff(l.expiry_date, a.as_of) AS days_to_expiry, l.lot_status\n",
+        "FROM silver_fg_lot l\n",
+        "JOIN silver_medicine m USING (medicine_id)\n",
+        "CROSS JOIN (SELECT date_add(MAX(week_start), 6) AS as_of FROM silver_fg_inventory_weekly) a\n",
+        "WHERE l.qty_on_hand > 0\n",
+        "ORDER BY l.expiry_date\n"
+      ]
+    },
+    {
+      "name": "m_recipe",
+      "displayName": "Recipe and component cover",
+      "queryLines": [
+        "SELECT m.medicine_name, i.ingredient_name, i.ingredient_type, rc.component_role,\n",
+        "       rc.qty_per_unit, rc.qty_per_unit_uom, rc.qty_per_batch, rc.qty_uom, rc.batch_size_units,\n",
+        "       p.usable_now, p.in_qc_now, p.open_po_qty, p.cover_weeks_now, p.need_date,\n",
+        "       COALESCE(split(p.action, ' - ')[0], 'In-house') AS action, s.shared_with_medicines\n",
+        "FROM silver_recipe rc\n",
+        "JOIN silver_medicine m USING (medicine_id)\n",
+        "JOIN silver_ingredient i USING (ingredient_id)\n",
+        "LEFT JOIN gold_mrp_plan p USING (ingredient_id)\n",
+        "JOIN (SELECT ingredient_id, COUNT(DISTINCT medicine_id) - 1 AS shared_with_medicines\n",
+        "      FROM silver_recipe GROUP BY ingredient_id) s USING (ingredient_id)\n",
+        "ORDER BY CASE i.ingredient_type WHEN 'API' THEN 1 WHEN 'excipient' THEN 2 ELSE 3 END, i.ingredient_name\n"
+      ]
+    },
+    {
+      "name": "m_rm_lots",
+      "displayName": "Raw-material lots",
+      "queryLines": [
+        "SELECT m.medicine_name, i.ingredient_name, l.rm_lot_id, sp.supplier_name, l.received_date, l.release_date,\n",
+        "       l.dating_type, COALESCE(l.expiry_date, l.retest_date) AS limit_date,\n",
+        "       datediff(COALESCE(l.expiry_date, l.retest_date), a.as_of) AS days_to_limit,\n",
+        "       l.qty_remaining, l.qty_uom, l.status\n",
+        "FROM silver_rm_lot l\n",
+        "JOIN silver_recipe rc USING (ingredient_id)\n",
+        "JOIN silver_medicine m ON m.medicine_id = rc.medicine_id\n",
+        "JOIN silver_ingredient i ON i.ingredient_id = l.ingredient_id\n",
+        "LEFT JOIN gold_supplier_risk sp ON sp.supplier_id = l.supplier_id\n",
+        "CROSS JOIN (SELECT date_add(MAX(week_start), 6) AS as_of FROM silver_fg_inventory_weekly) a\n",
+        "WHERE l.qty_remaining > 0 AND l.status IN ('released', 'quarantine')\n",
+        "ORDER BY limit_date\n"
+      ]
+    },
+    {
+      "name": "m_suppliers",
+      "displayName": "Approved suppliers for this medicine",
+      "queryLines": [
+        "SELECT m.medicine_name, i.ingredient_name, sp.supplier_name, sp.country,\n",
+        "       CASE WHEN a.is_primary THEN 'Primary' ELSE 'Alternate' END AS role,\n",
+        "       a.current_price_usd, a.price_uom, a.transport_mode, a.quoted_lead_time_days,\n",
+        "       lt.p90_actual_lead_time_days, lt.receipts, sp.on_time_rate, sp.risk_score, sp.risk_tier,\n",
+        "       COALESCE(sp.active_disruption_type, '') AS active_disruption, sp.risk_drivers\n",
+        "FROM silver_recipe rc\n",
+        "JOIN silver_medicine m USING (medicine_id)\n",
+        "JOIN silver_ingredient i USING (ingredient_id)\n",
+        "JOIN silver_approved_supplier_list a USING (ingredient_id)\n",
+        "JOIN gold_supplier_risk sp ON sp.supplier_id = a.supplier_id\n",
+        "LEFT JOIN gold_supplier_ingredient_leadtime lt ON lt.supplier_id = a.supplier_id AND lt.ingredient_id = a.ingredient_id\n",
+        "ORDER BY i.ingredient_name, a.is_primary DESC, sp.risk_score DESC\n"
+      ]
+    },
+    {
+      "name": "m_orders",
+      "displayName": "Recommended orders for this medicine",
+      "queryLines": [
+        "SELECT m.medicine_name, p.ingredient_name, split(p.action, ' - ')[0] AS action, p.action AS action_detail,\n",
+        "       p.need_date, p.order_by_date, p.recommended_supplier_name, p.supplier_country, p.recommended_qty, p.qty_uom,\n",
+        "       p.planning_lead_time_days, p.expected_arrival_if_ordered_now, p.est_cost_usd, p.impacted_medicines\n",
+        "FROM gold_mrp_plan p\n",
+        "JOIN silver_recipe rc USING (ingredient_id)\n",
+        "JOIN silver_medicine m ON m.medicine_id = rc.medicine_id\n",
+        "WHERE p.priority < 4\n",
+        "ORDER BY p.priority, p.need_date\n"
+      ]
+    },
+    {
+      "name": "n_medicines",
+      "displayName": "Medicine risk (network)",
+      "queryLines": [
+        "SELECT r.medicine_name, r.therapeutic_class, r.dosage_form,\n",
+        "       CASE WHEN r.essential_medicine THEN 'Yes' ELSE 'No' END AS essential,\n",
+        "       r.risk_band, r.max_stockout_prob, r.dcs_high_risk, r.min_days_of_supply, r.rm_constraining_ingredient,\n",
+        "       r.top_reasons,\n",
+        "       CASE WHEN r.risk_band = 'High' THEN 1 ELSE 0 END AS is_high,\n",
+        "       CASE WHEN r.risk_band = 'High' AND r.essential_medicine THEN 1 ELSE 0 END AS is_high_essential\n",
+        "FROM gold_medicine_risk r\n",
+        "ORDER BY r.max_stockout_prob DESC\n"
+      ]
+    },
+    {
+      "name": "n_dc",
+      "displayName": "Medicine x DC risk",
+      "queryLines": [
+        "SELECT p.facility_id, m.therapeutic_class, m.dosage_form,\n",
+        "       CASE WHEN m.essential_medicine THEN 'Yes' ELSE 'No' END AS essential,\n",
+        "       p.risk_band, CASE WHEN p.risk_band = 'High' THEN 1 ELSE 0 END AS is_alert\n",
+        "FROM gold_stockout_predictions p JOIN silver_medicine m USING (medicine_id)\n"
+      ]
+    },
+    {
+      "name": "n_trend",
+      "displayName": "Weekly stockouts (network)",
+      "queryLines": [
+        "SELECT i.week_start, i.facility_id, m.therapeutic_class, m.dosage_form,\n",
+        "       CASE WHEN m.essential_medicine THEN 'Yes' ELSE 'No' END AS essential,\n",
+        "       CAST(i.stockout_flag AS INT) AS stockout, i.unmet_packs, i.demand_packs\n",
+        "FROM silver_fg_inventory_weekly i JOIN silver_medicine m USING (medicine_id)\n",
+        "WHERE i.facility_id <> 'PLANT_NJ'\n",
+        "  AND i.week_start > date_sub((SELECT MAX(week_start) FROM silver_fg_inventory_weekly), 364)\n"
+      ]
+    },
+    {
+      "name": "s_suppliers",
+      "displayName": "Supplier risk",
+      "queryLines": [
+        "SELECT supplier_id, supplier_name, supplier_category, country AS supplier_country, risk_tier, risk_score,\n",
+        "       on_time_rate, avg_actual_lead_time_days, p90_actual_lead_time_days, lead_time_gap_days, reject_rate,\n",
+        "       price_change_12m_pct / 100 AS price_change_12m, spend_usd, single_source_ingredients,\n",
+        "       COALESCE(active_disruption_type, '') AS active_disruption, risk_drivers,\n",
+        "       CASE WHEN risk_tier = 'High' THEN 1 ELSE 0 END AS is_high\n",
+        "FROM gold_supplier_risk WHERE receipts > 0\n",
+        "ORDER BY risk_score DESC\n"
+      ]
+    },
+    {
+      "name": "s_orders",
+      "displayName": "Order recommendations",
+      "queryLines": [
+        "SELECT p.ingredient_name, p.ingredient_type, split(p.action, ' - ')[0] AS action, p.action AS action_detail,\n",
+        "       p.priority, p.cover_weeks_now, p.need_date, p.order_by_date, p.recommended_supplier_name,\n",
+        "       p.supplier_country, s.risk_tier AS supplier_risk_tier, p.recommended_qty, p.qty_uom, p.unit_price_usd,\n",
+        "       p.est_cost_usd, p.impacted_medicines, p.impacted_essential, p.impacted_medicine_names,\n",
+        "       CASE WHEN p.priority = 1 THEN 1 ELSE 0 END AS is_expedite\n",
+        "FROM gold_mrp_plan p LEFT JOIN gold_supplier_risk s ON s.supplier_id = p.recommended_supplier_id\n",
+        "WHERE p.priority < 4\n",
+        "ORDER BY p.priority, p.need_date\n"
+      ]
+    },
+    {
+      "name": "s_expiry",
+      "displayName": "Expiry risk",
+      "queryLines": [
+        "SELECT e.stock_type, e.item_name, COALESCE(i.ingredient_type, 'finished good') AS ingredient_type, e.lot_id,\n",
+        "       e.facility_id, e.limit_date, e.days_to_limit, e.qty, e.qty_at_risk, e.qty_uom, e.value_at_risk_usd\n",
+        "FROM gold_expiry_risk e LEFT JOIN silver_ingredient i ON i.ingredient_id = e.item_id\n",
+        "WHERE e.qty_at_risk > 0\n",
+        "ORDER BY e.value_at_risk_usd DESC\n"
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "name": "medicine_360",
+      "displayName": "Medicine 360",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1",
+      "layout": [
+        {
+          "widget": {
+            "name": "m_title",
+            "multilineTextboxSpec": {
+              "lines": [
+                "## Medicine 360\n",
+                "\n",
+                "One medicine end to end: **will it run out \u2192 why \u2192 what is it made of \u2192 do we have the materials \u2192 who supplies them \u2192 what should we order**. Raw-material quantities are plant totals, shared with other medicines that use the same ingredient."
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 6,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "f_medicine",
+            "queries": [
+              {
+                "name": "f_medicine_m_header",
+                "query": {
+                  "datasetName": "m_header",
+                  "fields": [
+                    {
+                      "name": "medicine_name",
+                      "expression": "`medicine_name`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "f_medicine_m_dc_risk",
+                "query": {
+                  "datasetName": "m_dc_risk",
+                  "fields": [
+                    {
+                      "name": "medicine_name",
+                      "expression": "`medicine_name`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "f_medicine_m_trend",
+                "query": {
+                  "datasetName": "m_trend",
+                  "fields": [
+                    {
+                      "name": "medicine_name",
+                      "expression": "`medicine_name`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "f_medicine_m_fg_lots",
+                "query": {
+                  "datasetName": "m_fg_lots",
+                  "fields": [
+                    {
+                      "name": "medicine_name",
+                      "expression": "`medicine_name`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "f_medicine_m_recipe",
+                "query": {
+                  "datasetName": "m_recipe",
+                  "fields": [
+                    {
+                      "name": "medicine_name",
+                      "expression": "`medicine_name`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "f_medicine_m_rm_lots",
+                "query": {
+                  "datasetName": "m_rm_lots",
+                  "fields": [
+                    {
+                      "name": "medicine_name",
+                      "expression": "`medicine_name`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "f_medicine_m_suppliers",
+                "query": {
+                  "datasetName": "m_suppliers",
+                  "fields": [
+                    {
+                      "name": "medicine_name",
+                      "expression": "`medicine_name`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "f_medicine_m_orders",
+                "query": {
+                  "datasetName": "m_orders",
+                  "fields": [
+                    {
+                      "name": "medicine_name",
+                      "expression": "`medicine_name`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-single-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "medicine_name",
+                    "displayName": "Medicine",
+                    "queryName": "f_medicine_m_header"
+                  },
+                  {
+                    "fieldName": "medicine_name",
+                    "displayName": "Medicine",
+                    "queryName": "f_medicine_m_dc_risk"
+                  },
+                  {
+                    "fieldName": "medicine_name",
+                    "displayName": "Medicine",
+                    "queryName": "f_medicine_m_trend"
+                  },
+                  {
+                    "fieldName": "medicine_name",
+                    "displayName": "Medicine",
+                    "queryName": "f_medicine_m_fg_lots"
+                  },
+                  {
+                    "fieldName": "medicine_name",
+                    "displayName": "Medicine",
+                    "queryName": "f_medicine_m_recipe"
+                  },
+                  {
+                    "fieldName": "medicine_name",
+                    "displayName": "Medicine",
+                    "queryName": "f_medicine_m_rm_lots"
+                  },
+                  {
+                    "fieldName": "medicine_name",
+                    "displayName": "Medicine",
+                    "queryName": "f_medicine_m_suppliers"
+                  },
+                  {
+                    "fieldName": "medicine_name",
+                    "displayName": "Medicine",
+                    "queryName": "f_medicine_m_orders"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Medicine"
+              },
+              "selection": {
+                "defaultSelection": {
+                  "values": {
+                    "dataType": "STRING",
+                    "values": [
+                      {
+                        "value": "Oseltamivir 75 mg capsule"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 0,
+            "width": 2,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "f_m_dc",
+            "queries": [
+              {
+                "name": "f_m_dc_m_dc_risk",
+                "query": {
+                  "datasetName": "m_dc_risk",
+                  "fields": [
+                    {
+                      "name": "facility_id",
+                      "expression": "`facility_id`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "f_m_dc_m_trend",
+                "query": {
+                  "datasetName": "m_trend",
+                  "fields": [
+                    {
+                      "name": "facility_id",
+                      "expression": "`facility_id`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "f_m_dc_m_fg_lots",
+                "query": {
+                  "datasetName": "m_fg_lots",
+                  "fields": [
+                    {
+                      "name": "facility_id",
+                      "expression": "`facility_id`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "facility_id",
+                    "displayName": "Distribution center",
+                    "queryName": "f_m_dc_m_dc_risk"
+                  },
+                  {
+                    "fieldName": "facility_id",
+                    "displayName": "Distribution center",
+                    "queryName": "f_m_dc_m_trend"
+                  },
+                  {
+                    "fieldName": "facility_id",
+                    "displayName": "Distribution center",
+                    "queryName": "f_m_dc_m_fg_lots"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Distribution center"
+              }
+            }
+          },
+          "position": {
+            "x": 8,
+            "y": 0,
+            "width": 2,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "f_m_weeks",
+            "queries": [
+              {
+                "name": "f_m_weeks_m_trend",
+                "query": {
+                  "datasetName": "m_trend",
+                  "fields": [
+                    {
+                      "name": "week_start",
+                      "expression": "`week_start`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-date-range-picker",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "week_start",
+                    "displayName": "Weeks",
+                    "queryName": "f_m_weeks_m_trend"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Weeks"
+              }
+            }
+          },
+          "position": {
+            "x": 10,
+            "y": 0,
+            "width": 2,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "m_kpi_prob",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "m_header",
+                  "fields": [
+                    {
+                      "name": "max(max_stockout_prob)",
+                      "expression": "MAX(`max_stockout_prob`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "max(max_stockout_prob)",
+                  "displayName": "Stockout risk (next 4 weeks)",
+                  "format": {
+                    "type": "number-percent",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 0
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Stockout risk (next 4 weeks)",
+                "showDescription": true,
+                "description": "Highest probability across DCs; High at or above 15%"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 2,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "m_kpi_dcs",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "m_header",
+                  "fields": [
+                    {
+                      "name": "max(dcs_high_risk)",
+                      "expression": "MAX(`dcs_high_risk`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "max(dcs_high_risk)",
+                  "displayName": "DCs at high risk",
+                  "formatTemplate": "{{ @formatted }} of 5"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "DCs at high risk"
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 2,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "m_kpi_dos",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "m_header",
+                  "fields": [
+                    {
+                      "name": "min(min_days_of_supply)",
+                      "expression": "MIN(`min_days_of_supply`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "min(min_days_of_supply)",
+                  "displayName": "Lowest days of supply",
+                  "format": {
+                    "type": "number-plain",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 0
+                    }
+                  },
+                  "formatTemplate": "{{ @formatted }} days"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Lowest days of supply"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 2,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "m_kpi_short",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "m_header",
+                  "fields": [
+                    {
+                      "name": "max(components_short)",
+                      "expression": "MAX(`components_short`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "max(components_short)",
+                  "displayName": "Components running short"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Components running short",
+                "showDescription": true,
+                "description": "Ingredients that must be expedited or ordered within 2 weeks"
+              }
+            }
+          },
+          "position": {
+            "x": 9,
+            "y": 2,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "m_dc_table",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "m_dc_risk",
+                  "fields": [
+                    {
+                      "name": "facility_id",
+                      "expression": "`facility_id`"
+                    },
+                    {
+                      "name": "dc_city",
+                      "expression": "`dc_city`"
+                    },
+                    {
+                      "name": "stockout_prob",
+                      "expression": "`stockout_prob`"
+                    },
+                    {
+                      "name": "risk_band",
+                      "expression": "`risk_band`"
+                    },
+                    {
+                      "name": "days_of_supply",
+                      "expression": "`days_of_supply`"
+                    },
+                    {
+                      "name": "usable_packs",
+                      "expression": "`usable_packs`"
+                    },
+                    {
+                      "name": "rm_constraining_ingredient",
+                      "expression": "`rm_constraining_ingredient`"
+                    },
+                    {
+                      "name": "rm_min_cover_weeks",
+                      "expression": "`rm_min_cover_weeks`"
+                    },
+                    {
+                      "name": "risk_reasons",
+                      "expression": "`risk_reasons`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "facility_id",
+                    "displayName": "DC"
+                  },
+                  {
+                    "fieldName": "dc_city",
+                    "displayName": "City"
+                  },
+                  {
+                    "fieldName": "stockout_prob",
+                    "displayName": "Stockout risk",
+                    "format": {
+                      "type": "number-percent",
+                      "decimalPlaces": {
+                        "type": "max",
+                        "places": 0
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "risk_band",
+                    "displayName": "Band",
+                    "style": {
+                      "type": "basic",
+                      "rules": [
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "High"
+                            },
+                            "operator": "="
+                          },
+                          "backgroundColor": {
+                            "hex": "#F8D0D0"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "Medium"
+                            },
+                            "operator": "="
+                          },
+                          "backgroundColor": {
+                            "hex": "#FCE3C4"
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "fieldName": "days_of_supply",
+                    "displayName": "Days of supply",
+                    "format": {
+                      "type": "number",
+                      "decimalPlaces": {
+                        "type": "max",
+                        "places": 1
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "usable_packs",
+                    "displayName": "Usable packs",
+                    "format": {
+                      "type": "number",
+                      "abbreviation": "compact",
+                      "decimalPlaces": {
+                        "type": "max",
+                        "places": 1
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "rm_constraining_ingredient",
+                    "displayName": "Tightest raw material"
+                  },
+                  {
+                    "fieldName": "rm_min_cover_weeks",
+                    "displayName": "Its cover (weeks)",
+                    "format": {
+                      "type": "number",
+                      "decimalPlaces": {
+                        "type": "max",
+                        "places": 1
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "risk_reasons",
+                    "displayName": "Why"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Will it run out? Risk by distribution center"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 5,
+            "width": 12,
+            "height": 5
+          }
+        },
+        {
+          "widget": {
+            "name": "m_trend_chart",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "m_trend",
+                  "fields": [
+                    {
+                      "name": "weekly(week_start)",
+                      "expression": "DATE_TRUNC(\"WEEK\", `week_start`)"
+                    },
+                    {
+                      "name": "sum(demand_packs)",
+                      "expression": "SUM(`demand_packs`)"
+                    },
+                    {
+                      "name": "sum(fulfilled_packs)",
+                      "expression": "SUM(`fulfilled_packs`)"
+                    },
+                    {
+                      "name": "sum(usable_packs)",
+                      "expression": "SUM(`usable_packs`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "line",
+              "encodings": {
+                "x": {
+                  "fieldName": "weekly(week_start)",
+                  "scale": {
+                    "type": "temporal"
+                  },
+                  "displayName": "Week"
+                },
+                "y": {
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "fields": [
+                    {
+                      "fieldName": "sum(demand_packs)",
+                      "displayName": "Demand (packs)"
+                    },
+                    {
+                      "fieldName": "sum(fulfilled_packs)",
+                      "displayName": "Fulfilled (packs)"
+                    },
+                    {
+                      "fieldName": "sum(usable_packs)",
+                      "displayName": "Usable stock (packs)"
+                    }
+                  ]
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Demand vs stock at DCs (weekly)",
+                "showDescription": true,
+                "description": "A gap between demand and fulfilled = patients not served"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 10,
+            "width": 8,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "m_fg_table",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "m_fg_lots",
+                  "fields": [
+                    {
+                      "name": "facility_id",
+                      "expression": "`facility_id`"
+                    },
+                    {
+                      "name": "fg_lot_id",
+                      "expression": "`fg_lot_id`"
+                    },
+                    {
+                      "name": "qty_on_hand",
+                      "expression": "`qty_on_hand`"
+                    },
+                    {
+                      "name": "expiry_date",
+                      "expression": "`expiry_date`"
+                    },
+                    {
+                      "name": "days_to_expiry",
+                      "expression": "`days_to_expiry`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "facility_id",
+                    "displayName": "DC"
+                  },
+                  {
+                    "fieldName": "fg_lot_id",
+                    "displayName": "Lot"
+                  },
+                  {
+                    "fieldName": "qty_on_hand",
+                    "displayName": "Packs",
+                    "format": {
+                      "type": "number",
+                      "abbreviation": "compact",
+                      "decimalPlaces": {
+                        "type": "max",
+                        "places": 1
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "expiry_date",
+                    "displayName": "Expiry"
+                  },
+                  {
+                    "fieldName": "days_to_expiry",
+                    "displayName": "Days left",
+                    "style": {
+                      "type": "basic",
+                      "rules": [
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "90"
+                            },
+                            "operator": "<"
+                          },
+                          "backgroundColor": {
+                            "hex": "#F8D0D0"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Finished lots on hand"
+              }
+            }
+          },
+          "position": {
+            "x": 8,
+            "y": 10,
+            "width": 4,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "m_sec_supply",
+            "multilineTextboxSpec": {
+              "lines": [
+                "### What is it made of, and do we have it?"
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 16,
+            "width": 12,
+            "height": 1
+          }
+        },
+        {
+          "widget": {
+            "name": "m_recipe_table",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "m_recipe",
+                  "fields": [
+                    {
+                      "name": "ingredient_name",
+                      "expression": "`ingredient_name`"
+                    },
+                    {
+                      "name": "ingredient_type",
+                      "expression": "`ingredient_type`"
+                    },
+                    {
+                      "name": "qty_per_unit",
+                      "expression": "`qty_per_unit`"
+                    },
+                    {
+                      "name": "qty_per_unit_uom",
+                      "expression": "`qty_per_unit_uom`"
+                    },
+                    {
+                      "name": "qty_per_batch",
+                      "expression": "`qty_per_batch`"
+                    },
+                    {
+                      "name": "qty_uom",
+                      "expression": "`qty_uom`"
+                    },
+                    {
+                      "name": "usable_now",
+                      "expression": "`usable_now`"
+                    },
+                    {
+                      "name": "in_qc_now",
+                      "expression": "`in_qc_now`"
+                    },
+                    {
+                      "name": "open_po_qty",
+                      "expression": "`open_po_qty`"
+                    },
+                    {
+                      "name": "cover_weeks_now",
+                      "expression": "`cover_weeks_now`"
+                    },
+                    {
+                      "name": "need_date",
+                      "expression": "`need_date`"
+                    },
+                    {
+                      "name": "action",
+                      "expression": "`action`"
+                    },
+                    {
+                      "name": "shared_with_medicines",
+                      "expression": "`shared_with_medicines`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "ingredient_name",
+                    "displayName": "Ingredient"
+                  },
+                  {
+                    "fieldName": "ingredient_type",
+                    "displayName": "Type"
+                  },
+                  {
+                    "fieldName": "qty_per_unit",
+                    "displayName": "Per unit",
+                    "format": {
+                      "type": "number",
+                      "decimalPlaces": {
+                        "type": "max",
+                        "places": 1
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "qty_per_unit_uom",
+                    "displayName": "Unit"
+                  },
+                  {
+                    "fieldName": "qty_per_batch",
+                    "displayName": "Per batch",
+                    "format": {
+                      "type": "number",
+                      "decimalPlaces": {
+                        "type": "max",
+                        "places": 1
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "qty_uom",
+                    "displayName": "Batch unit"
+                  },
+                  {
+                    "fieldName": "usable_now",
+                    "displayName": "Usable stock",
+                    "format": {
+                      "type": "number",
+                      "abbreviation": "compact",
+                      "decimalPlaces": {
+                        "type": "max",
+                        "places": 1
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "in_qc_now",
+                    "displayName": "In QC",
+                    "format": {
+                      "type": "number",
+                      "abbreviation": "compact",
+                      "decimalPlaces": {
+                        "type": "max",
+                        "places": 1
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "open_po_qty",
+                    "displayName": "On order",
+                    "format": {
+                      "type": "number",
+                      "abbreviation": "compact",
+                      "decimalPlaces": {
+                        "type": "max",
+                        "places": 1
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "cover_weeks_now",
+                    "displayName": "Cover (weeks)",
+                    "format": {
+                      "type": "number",
+                      "decimalPlaces": {
+                        "type": "max",
+                        "places": 1
+                      }
+                    },
+                    "style": {
+                      "type": "basic",
+                      "rules": [
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "2"
+                            },
+                            "operator": "<"
+                          },
+                          "backgroundColor": {
+                            "hex": "#F8D0D0"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "4"
+                            },
+                            "operator": "<"
+                          },
+                          "backgroundColor": {
+                            "hex": "#FCE3C4"
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "fieldName": "need_date",
+                    "displayName": "Runs short"
+                  },
+                  {
+                    "fieldName": "action",
+                    "displayName": "Action",
+                    "style": {
+                      "type": "basic",
+                      "rules": [
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "EXPEDITE"
+                            },
+                            "operator": "="
+                          },
+                          "backgroundColor": {
+                            "hex": "#F8D0D0"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "Order within 2 weeks"
+                            },
+                            "operator": "="
+                          },
+                          "backgroundColor": {
+                            "hex": "#FCE3C4"
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "fieldName": "shared_with_medicines",
+                    "displayName": "Shared with (medicines)"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Recipe and component cover",
+                "showDescription": true,
+                "description": "Batch quantities include scrap and overage. Stock, QC and on-order quantities are plant totals"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 17,
+            "width": 12,
+            "height": 5
+          }
+        },
+        {
+          "widget": {
+            "name": "m_rm_table",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "m_rm_lots",
+                  "fields": [
+                    {
+                      "name": "ingredient_name",
+                      "expression": "`ingredient_name`"
+                    },
+                    {
+                      "name": "rm_lot_id",
+                      "expression": "`rm_lot_id`"
+                    },
+                    {
+                      "name": "supplier_name",
+                      "expression": "`supplier_name`"
+                    },
+                    {
+                      "name": "received_date",
+                      "expression": "`received_date`"
+                    },
+                    {
+                      "name": "release_date",
+                      "expression": "`release_date`"
+                    },
+                    {
+                      "name": "dating_type",
+                      "expression": "`dating_type`"
+                    },
+                    {
+                      "name": "limit_date",
+                      "expression": "`limit_date`"
+                    },
+                    {
+                      "name": "days_to_limit",
+                      "expression": "`days_to_limit`"
+                    },
+                    {
+                      "name": "qty_remaining",
+                      "expression": "`qty_remaining`"
+                    },
+                    {
+                      "name": "qty_uom",
+                      "expression": "`qty_uom`"
+                    },
+                    {
+                      "name": "status",
+                      "expression": "`status`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "ingredient_name",
+                    "displayName": "Ingredient"
+                  },
+                  {
+                    "fieldName": "rm_lot_id",
+                    "displayName": "Lot"
+                  },
+                  {
+                    "fieldName": "supplier_name",
+                    "displayName": "Supplier"
+                  },
+                  {
+                    "fieldName": "received_date",
+                    "displayName": "Received"
+                  },
+                  {
+                    "fieldName": "release_date",
+                    "displayName": "QC release"
+                  },
+                  {
+                    "fieldName": "dating_type",
+                    "displayName": "Dating"
+                  },
+                  {
+                    "fieldName": "limit_date",
+                    "displayName": "Retest / expiry"
+                  },
+                  {
+                    "fieldName": "days_to_limit",
+                    "displayName": "Days left",
+                    "style": {
+                      "type": "basic",
+                      "rules": [
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "90"
+                            },
+                            "operator": "<"
+                          },
+                          "backgroundColor": {
+                            "hex": "#F8D0D0"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "180"
+                            },
+                            "operator": "<"
+                          },
+                          "backgroundColor": {
+                            "hex": "#FCE3C4"
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "fieldName": "qty_remaining",
+                    "displayName": "Qty left",
+                    "format": {
+                      "type": "number",
+                      "abbreviation": "compact",
+                      "decimalPlaces": {
+                        "type": "max",
+                        "places": 1
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "qty_uom",
+                    "displayName": "Unit"
+                  },
+                  {
+                    "fieldName": "status",
+                    "displayName": "Status"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Raw-material lots (released and in QC)"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 22,
+            "width": 12,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "m_sec_suppliers",
+            "multilineTextboxSpec": {
+              "lines": [
+                "### Who supplies it, and what should we do?"
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 28,
+            "width": 12,
+            "height": 1
+          }
+        },
+        {
+          "widget": {
+            "name": "m_sup_table",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "m_suppliers",
+                  "fields": [
+                    {
+                      "name": "ingredient_name",
+                      "expression": "`ingredient_name`"
+                    },
+                    {
+                      "name": "supplier_name",
+                      "expression": "`supplier_name`"
+                    },
+                    {
+                      "name": "country",
+                      "expression": "`country`"
+                    },
+                    {
+                      "name": "role",
+                      "expression": "`role`"
+                    },
+                    {
+                      "name": "current_price_usd",
+                      "expression": "`current_price_usd`"
+                    },
+                    {
+                      "name": "price_uom",
+                      "expression": "`price_uom`"
+                    },
+                    {
+                      "name": "transport_mode",
+                      "expression": "`transport_mode`"
+                    },
+                    {
+                      "name": "quoted_lead_time_days",
+                      "expression": "`quoted_lead_time_days`"
+                    },
+                    {
+                      "name": "p90_actual_lead_time_days",
+                      "expression": "`p90_actual_lead_time_days`"
+                    },
+                    {
+                      "name": "on_time_rate",
+                      "expression": "`on_time_rate`"
+                    },
+                    {
+                      "name": "risk_score",
+                      "expression": "`risk_score`"
+                    },
+                    {
+                      "name": "risk_tier",
+                      "expression": "`risk_tier`"
+                    },
+                    {
+                      "name": "active_disruption",
+                      "expression": "`active_disruption`"
+                    },
+                    {
+                      "name": "risk_drivers",
+                      "expression": "`risk_drivers`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "ingredient_name",
+                    "displayName": "Ingredient"
+                  },
+                  {
+                    "fieldName": "supplier_name",
+                    "displayName": "Supplier"
+                  },
+                  {
+                    "fieldName": "country",
+                    "displayName": "Country"
+                  },
+                  {
+                    "fieldName": "role",
+                    "displayName": "Role"
+                  },
+                  {
+                    "fieldName": "current_price_usd",
+                    "displayName": "Price (USD)",
+                    "format": {
+                      "type": "number-currency",
+                      "currencyCode": "USD",
+                      "decimalPlaces": {
+                        "type": "max",
+                        "places": 4
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "price_uom",
+                    "displayName": "Per"
+                  },
+                  {
+                    "fieldName": "transport_mode",
+                    "displayName": "Mode"
+                  },
+                  {
+                    "fieldName": "quoted_lead_time_days",
+                    "displayName": "Quoted lead time (d)"
+                  },
+                  {
+                    "fieldName": "p90_actual_lead_time_days",
+                    "displayName": "Actual P90 (d)",
+                    "format": {
+                      "type": "number",
+                      "decimalPlaces": {
+                        "type": "max",
+                        "places": 1
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "on_time_rate",
+                    "displayName": "On time",
+                    "format": {
+                      "type": "number-percent",
+                      "decimalPlaces": {
+                        "type": "max",
+                        "places": 0
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "risk_score",
+                    "displayName": "Risk score",
+                    "format": {
+                      "type": "number",
+                      "decimalPlaces": {
+                        "type": "max",
+                        "places": 1
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "risk_tier",
+                    "displayName": "Tier",
+                    "style": {
+                      "type": "basic",
+                      "rules": [
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "High"
+                            },
+                            "operator": "="
+                          },
+                          "backgroundColor": {
+                            "hex": "#F8D0D0"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "Medium"
+                            },
+                            "operator": "="
+                          },
+                          "backgroundColor": {
+                            "hex": "#FCE3C4"
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "fieldName": "active_disruption",
+                    "displayName": "Active disruption"
+                  },
+                  {
+                    "fieldName": "risk_drivers",
+                    "displayName": "Risk drivers"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Approved suppliers per ingredient"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 29,
+            "width": 12,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "m_orders_table",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "m_orders",
+                  "fields": [
+                    {
+                      "name": "ingredient_name",
+                      "expression": "`ingredient_name`"
+                    },
+                    {
+                      "name": "action",
+                      "expression": "`action`"
+                    },
+                    {
+                      "name": "need_date",
+                      "expression": "`need_date`"
+                    },
+                    {
+                      "name": "order_by_date",
+                      "expression": "`order_by_date`"
+                    },
+                    {
+                      "name": "recommended_supplier_name",
+                      "expression": "`recommended_supplier_name`"
+                    },
+                    {
+                      "name": "supplier_country",
+                      "expression": "`supplier_country`"
+                    },
+                    {
+                      "name": "recommended_qty",
+                      "expression": "`recommended_qty`"
+                    },
+                    {
+                      "name": "qty_uom",
+                      "expression": "`qty_uom`"
+                    },
+                    {
+                      "name": "expected_arrival_if_ordered_now",
+                      "expression": "`expected_arrival_if_ordered_now`"
+                    },
+                    {
+                      "name": "est_cost_usd",
+                      "expression": "`est_cost_usd`"
+                    },
+                    {
+                      "name": "impacted_medicines",
+                      "expression": "`impacted_medicines`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "ingredient_name",
+                    "displayName": "Ingredient"
+                  },
+                  {
+                    "fieldName": "action",
+                    "displayName": "Action",
+                    "style": {
+                      "type": "basic",
+                      "rules": [
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "EXPEDITE"
+                            },
+                            "operator": "="
+                          },
+                          "backgroundColor": {
+                            "hex": "#F8D0D0"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "Order within 2 weeks"
+                            },
+                            "operator": "="
+                          },
+                          "backgroundColor": {
+                            "hex": "#FCE3C4"
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "fieldName": "need_date",
+                    "displayName": "Need by"
+                  },
+                  {
+                    "fieldName": "order_by_date",
+                    "displayName": "Order by"
+                  },
+                  {
+                    "fieldName": "recommended_supplier_name",
+                    "displayName": "Recommended supplier"
+                  },
+                  {
+                    "fieldName": "supplier_country",
+                    "displayName": "Country"
+                  },
+                  {
+                    "fieldName": "recommended_qty",
+                    "displayName": "Qty",
+                    "format": {
+                      "type": "number",
+                      "abbreviation": "compact",
+                      "decimalPlaces": {
+                        "type": "max",
+                        "places": 1
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "qty_uom",
+                    "displayName": "Unit"
+                  },
+                  {
+                    "fieldName": "expected_arrival_if_ordered_now",
+                    "displayName": "Arrives if ordered today"
+                  },
+                  {
+                    "fieldName": "est_cost_usd",
+                    "displayName": "Cost (goods only)",
+                    "format": {
+                      "type": "number-currency",
+                      "currencyCode": "USD",
+                      "abbreviation": "compact",
+                      "decimalPlaces": {
+                        "type": "max",
+                        "places": 1
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "impacted_medicines",
+                    "displayName": "Medicines affected"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Recommended orders",
+                "showDescription": true,
+                "description": "Based on the supplier's P90 actual lead time, not the quoted one. No freight"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 35,
+            "width": 12,
+            "height": 5
+          }
+        }
+      ]
+    },
+    {
+      "name": "network",
+      "displayName": "Network overview",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1",
+      "layout": [
+        {
+          "widget": {
+            "name": "n_title",
+            "multilineTextboxSpec": {
+              "lines": [
+                "## Network overview\n",
+                "\n",
+                "Stockout early warning for all 83 medicines across 5 distribution centers, from the validated model (catches 80% of stockouts, about 3 weeks ahead)."
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 12,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "f_n_dc",
+            "queries": [
+              {
+                "name": "f_n_dc_n_dc",
+                "query": {
+                  "datasetName": "n_dc",
+                  "fields": [
+                    {
+                      "name": "facility_id",
+                      "expression": "`facility_id`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "f_n_dc_n_trend",
+                "query": {
+                  "datasetName": "n_trend",
+                  "fields": [
+                    {
+                      "name": "facility_id",
+                      "expression": "`facility_id`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "facility_id",
+                    "displayName": "Distribution center",
+                    "queryName": "f_n_dc_n_dc"
+                  },
+                  {
+                    "fieldName": "facility_id",
+                    "displayName": "Distribution center",
+                    "queryName": "f_n_dc_n_trend"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Distribution center"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 2,
+            "width": 3,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "f_n_class",
+            "queries": [
+              {
+                "name": "f_n_class_n_medicines",
+                "query": {
+                  "datasetName": "n_medicines",
+                  "fields": [
+                    {
+                      "name": "therapeutic_class",
+                      "expression": "`therapeutic_class`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "f_n_class_n_dc",
+                "query": {
+                  "datasetName": "n_dc",
+                  "fields": [
+                    {
+                      "name": "therapeutic_class",
+                      "expression": "`therapeutic_class`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "f_n_class_n_trend",
+                "query": {
+                  "datasetName": "n_trend",
+                  "fields": [
+                    {
+                      "name": "therapeutic_class",
+                      "expression": "`therapeutic_class`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "therapeutic_class",
+                    "displayName": "Therapeutic class",
+                    "queryName": "f_n_class_n_medicines"
+                  },
+                  {
+                    "fieldName": "therapeutic_class",
+                    "displayName": "Therapeutic class",
+                    "queryName": "f_n_class_n_dc"
+                  },
+                  {
+                    "fieldName": "therapeutic_class",
+                    "displayName": "Therapeutic class",
+                    "queryName": "f_n_class_n_trend"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Therapeutic class"
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 2,
+            "width": 3,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "f_n_form",
+            "queries": [
+              {
+                "name": "f_n_form_n_medicines",
+                "query": {
+                  "datasetName": "n_medicines",
+                  "fields": [
+                    {
+                      "name": "dosage_form",
+                      "expression": "`dosage_form`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "f_n_form_n_dc",
+                "query": {
+                  "datasetName": "n_dc",
+                  "fields": [
+                    {
+                      "name": "dosage_form",
+                      "expression": "`dosage_form`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "f_n_form_n_trend",
+                "query": {
+                  "datasetName": "n_trend",
+                  "fields": [
+                    {
+                      "name": "dosage_form",
+                      "expression": "`dosage_form`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "dosage_form",
+                    "displayName": "Dosage form",
+                    "queryName": "f_n_form_n_medicines"
+                  },
+                  {
+                    "fieldName": "dosage_form",
+                    "displayName": "Dosage form",
+                    "queryName": "f_n_form_n_dc"
+                  },
+                  {
+                    "fieldName": "dosage_form",
+                    "displayName": "Dosage form",
+                    "queryName": "f_n_form_n_trend"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Dosage form"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 2,
+            "width": 2,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "f_n_ess",
+            "queries": [
+              {
+                "name": "f_n_ess_n_medicines",
+                "query": {
+                  "datasetName": "n_medicines",
+                  "fields": [
+                    {
+                      "name": "essential",
+                      "expression": "`essential`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "f_n_ess_n_dc",
+                "query": {
+                  "datasetName": "n_dc",
+                  "fields": [
+                    {
+                      "name": "essential",
+                      "expression": "`essential`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "f_n_ess_n_trend",
+                "query": {
+                  "datasetName": "n_trend",
+                  "fields": [
+                    {
+                      "name": "essential",
+                      "expression": "`essential`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-single-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "essential",
+                    "displayName": "Essential medicine",
+                    "queryName": "f_n_ess_n_medicines"
+                  },
+                  {
+                    "fieldName": "essential",
+                    "displayName": "Essential medicine",
+                    "queryName": "f_n_ess_n_dc"
+                  },
+                  {
+                    "fieldName": "essential",
+                    "displayName": "Essential medicine",
+                    "queryName": "f_n_ess_n_trend"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Essential medicine"
+              }
+            }
+          },
+          "position": {
+            "x": 8,
+            "y": 2,
+            "width": 2,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "f_n_band",
+            "queries": [
+              {
+                "name": "f_n_band_n_medicines",
+                "query": {
+                  "datasetName": "n_medicines",
+                  "fields": [
+                    {
+                      "name": "risk_band",
+                      "expression": "`risk_band`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "risk_band",
+                    "displayName": "Risk band",
+                    "queryName": "f_n_band_n_medicines"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Risk band"
+              }
+            }
+          },
+          "position": {
+            "x": 10,
+            "y": 2,
+            "width": 2,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "n_kpi_high",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "n_medicines",
+                  "fields": [
+                    {
+                      "name": "sum(is_high)",
+                      "expression": "SUM(`is_high`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(is_high)",
+                  "displayName": "High-risk medicines"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "High-risk medicines"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 4,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "n_kpi_ess",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "n_medicines",
+                  "fields": [
+                    {
+                      "name": "sum(is_high_essential)",
+                      "expression": "SUM(`is_high_essential`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(is_high_essential)",
+                  "displayName": "Essential medicines at high risk"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Essential medicines at high risk"
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 4,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "n_kpi_alerts",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "n_dc",
+                  "fields": [
+                    {
+                      "name": "sum(is_alert)",
+                      "expression": "SUM(`is_alert`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(is_alert)",
+                  "displayName": "Medicine \u00d7 DC alerts"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Medicine \u00d7 DC alerts",
+                "showDescription": true,
+                "description": "High-risk medicine\u2013DC pairs this week"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 4,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "n_kpi_unmet",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "n_trend",
+                  "fields": [
+                    {
+                      "name": "sum(unmet_packs)",
+                      "expression": "SUM(`unmet_packs`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(unmet_packs)",
+                  "displayName": "Packs not supplied (52 weeks)",
+                  "format": {
+                    "type": "number",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 1
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Packs not supplied (52 weeks)"
+              }
+            }
+          },
+          "position": {
+            "x": 9,
+            "y": 4,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "n_dc_chart",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "n_dc",
+                  "fields": [
+                    {
+                      "name": "facility_id",
+                      "expression": "`facility_id`"
+                    },
+                    {
+                      "name": "risk_band",
+                      "expression": "`risk_band`"
+                    },
+                    {
+                      "name": "count(*)",
+                      "expression": "COUNT(`*`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "facility_id",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "DC"
+                },
+                "y": {
+                  "fieldName": "count(*)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Medicines"
+                },
+                "color": {
+                  "fieldName": "risk_band",
+                  "scale": {
+                    "type": "categorical",
+                    "mappings": [
+                      {
+                        "value": "High",
+                        "color": "#E15759"
+                      },
+                      {
+                        "value": "Medium",
+                        "color": "#F28E2C"
+                      },
+                      {
+                        "value": "Low",
+                        "color": "#59A14F"
+                      }
+                    ]
+                  },
+                  "displayName": "Risk band"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Medicines by risk band at each DC"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 7,
+            "width": 6,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "n_trend_chart",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "n_trend",
+                  "fields": [
+                    {
+                      "name": "weekly(week_start)",
+                      "expression": "DATE_TRUNC(\"WEEK\", `week_start`)"
+                    },
+                    {
+                      "name": "sum(stockout)",
+                      "expression": "SUM(`stockout`)"
+                    },
+                    {
+                      "name": "facility_id",
+                      "expression": "`facility_id`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "line",
+              "encodings": {
+                "x": {
+                  "fieldName": "weekly(week_start)",
+                  "scale": {
+                    "type": "temporal"
+                  },
+                  "displayName": "Week"
+                },
+                "y": {
+                  "fieldName": "sum(stockout)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Medicines out of stock"
+                },
+                "color": {
+                  "fieldName": "facility_id",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "DC"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Medicines out of stock per week"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 7,
+            "width": 6,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "n_med_table",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "n_medicines",
+                  "fields": [
+                    {
+                      "name": "medicine_name",
+                      "expression": "`medicine_name`"
+                    },
+                    {
+                      "name": "therapeutic_class",
+                      "expression": "`therapeutic_class`"
+                    },
+                    {
+                      "name": "dosage_form",
+                      "expression": "`dosage_form`"
+                    },
+                    {
+                      "name": "essential",
+                      "expression": "`essential`"
+                    },
+                    {
+                      "name": "risk_band",
+                      "expression": "`risk_band`"
+                    },
+                    {
+                      "name": "max_stockout_prob",
+                      "expression": "`max_stockout_prob`"
+                    },
+                    {
+                      "name": "dcs_high_risk",
+                      "expression": "`dcs_high_risk`"
+                    },
+                    {
+                      "name": "min_days_of_supply",
+                      "expression": "`min_days_of_supply`"
+                    },
+                    {
+                      "name": "rm_constraining_ingredient",
+                      "expression": "`rm_constraining_ingredient`"
+                    },
+                    {
+                      "name": "top_reasons",
+                      "expression": "`top_reasons`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "medicine_name",
+                    "displayName": "Medicine"
+                  },
+                  {
+                    "fieldName": "therapeutic_class",
+                    "displayName": "Class"
+                  },
+                  {
+                    "fieldName": "dosage_form",
+                    "displayName": "Form"
+                  },
+                  {
+                    "fieldName": "essential",
+                    "displayName": "Essential"
+                  },
+                  {
+                    "fieldName": "risk_band",
+                    "displayName": "Band",
+                    "style": {
+                      "type": "basic",
+                      "rules": [
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "High"
+                            },
+                            "operator": "="
+                          },
+                          "backgroundColor": {
+                            "hex": "#F8D0D0"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "Medium"
+                            },
+                            "operator": "="
+                          },
+                          "backgroundColor": {
+                            "hex": "#FCE3C4"
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "fieldName": "max_stockout_prob",
+                    "displayName": "Stockout risk",
+                    "format": {
+                      "type": "number-percent",
+                      "decimalPlaces": {
+                        "type": "max",
+                        "places": 0
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "dcs_high_risk",
+                    "displayName": "DCs at risk"
+                  },
+                  {
+                    "fieldName": "min_days_of_supply",
+                    "displayName": "Lowest days of supply",
+                    "format": {
+                      "type": "number",
+                      "decimalPlaces": {
+                        "type": "max",
+                        "places": 1
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "rm_constraining_ingredient",
+                    "displayName": "Tightest raw material"
+                  },
+                  {
+                    "fieldName": "top_reasons",
+                    "displayName": "Why"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Medicines ranked by stockout risk",
+                "showDescription": true,
+                "description": "Open Medicine 360 and pick a medicine to see its full chain"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 13,
+            "width": 12,
+            "height": 8
+          }
+        }
+      ]
+    },
+    {
+      "name": "suppliers_planning",
+      "displayName": "Suppliers & planning",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1",
+      "layout": [
+        {
+          "widget": {
+            "name": "s_title",
+            "multilineTextboxSpec": {
+              "lines": [
+                "## Suppliers & planning\n",
+                "\n",
+                "Which suppliers put supply at risk, and what to order in the next 12 weeks. Lead times use what suppliers actually delivered (P90), not what they quoted. Costs are goods only, no freight."
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 12,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "f_s_cat",
+            "queries": [
+              {
+                "name": "f_s_cat_s_suppliers",
+                "query": {
+                  "datasetName": "s_suppliers",
+                  "fields": [
+                    {
+                      "name": "supplier_category",
+                      "expression": "`supplier_category`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "supplier_category",
+                    "displayName": "Supplier category",
+                    "queryName": "f_s_cat_s_suppliers"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Supplier category"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 2,
+            "width": 3,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "f_s_country",
+            "queries": [
+              {
+                "name": "f_s_country_s_suppliers",
+                "query": {
+                  "datasetName": "s_suppliers",
+                  "fields": [
+                    {
+                      "name": "supplier_country",
+                      "expression": "`supplier_country`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "f_s_country_s_orders",
+                "query": {
+                  "datasetName": "s_orders",
+                  "fields": [
+                    {
+                      "name": "supplier_country",
+                      "expression": "`supplier_country`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "supplier_country",
+                    "displayName": "Supplier country",
+                    "queryName": "f_s_country_s_suppliers"
+                  },
+                  {
+                    "fieldName": "supplier_country",
+                    "displayName": "Supplier country",
+                    "queryName": "f_s_country_s_orders"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Supplier country"
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 2,
+            "width": 3,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "f_s_tier",
+            "queries": [
+              {
+                "name": "f_s_tier_sup",
+                "query": {
+                  "datasetName": "s_suppliers",
+                  "fields": [
+                    {
+                      "name": "risk_tier",
+                      "expression": "`risk_tier`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "f_s_tier_ord",
+                "query": {
+                  "datasetName": "s_orders",
+                  "fields": [
+                    {
+                      "name": "supplier_risk_tier",
+                      "expression": "`supplier_risk_tier`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "risk_tier",
+                    "displayName": "Supplier risk tier",
+                    "queryName": "f_s_tier_sup"
+                  },
+                  {
+                    "fieldName": "supplier_risk_tier",
+                    "displayName": "Supplier risk tier",
+                    "queryName": "f_s_tier_ord"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Supplier risk tier"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 2,
+            "width": 2,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "f_s_action",
+            "queries": [
+              {
+                "name": "f_s_action_s_orders",
+                "query": {
+                  "datasetName": "s_orders",
+                  "fields": [
+                    {
+                      "name": "action",
+                      "expression": "`action`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "action",
+                    "displayName": "Action",
+                    "queryName": "f_s_action_s_orders"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Action"
+              },
+              "selection": {
+                "defaultSelection": {
+                  "values": {
+                    "dataType": "STRING",
+                    "values": [
+                      {
+                        "value": "EXPEDITE"
+                      },
+                      {
+                        "value": "Order within 2 weeks"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "position": {
+            "x": 8,
+            "y": 2,
+            "width": 2,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "f_s_type",
+            "queries": [
+              {
+                "name": "f_s_type_s_orders",
+                "query": {
+                  "datasetName": "s_orders",
+                  "fields": [
+                    {
+                      "name": "ingredient_type",
+                      "expression": "`ingredient_type`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "f_s_type_s_expiry",
+                "query": {
+                  "datasetName": "s_expiry",
+                  "fields": [
+                    {
+                      "name": "ingredient_type",
+                      "expression": "`ingredient_type`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "ingredient_type",
+                    "displayName": "Ingredient type",
+                    "queryName": "f_s_type_s_orders"
+                  },
+                  {
+                    "fieldName": "ingredient_type",
+                    "displayName": "Ingredient type",
+                    "queryName": "f_s_type_s_expiry"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Ingredient type"
+              }
+            }
+          },
+          "position": {
+            "x": 10,
+            "y": 2,
+            "width": 2,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "s_kpi_exp",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "s_orders",
+                  "fields": [
+                    {
+                      "name": "sum(is_expedite)",
+                      "expression": "SUM(`is_expedite`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(is_expedite)",
+                  "displayName": "Ingredients to expedite"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Ingredients to expedite",
+                "showDescription": true,
+                "description": "Even ordered today, they arrive after the need date"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 4,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "s_kpi_cost",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "s_orders",
+                  "fields": [
+                    {
+                      "name": "sum(est_cost_usd)",
+                      "expression": "SUM(`est_cost_usd`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(est_cost_usd)",
+                  "displayName": "Recommended order value",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "USD",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 1
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Recommended order value"
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 4,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "s_kpi_high",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "s_suppliers",
+                  "fields": [
+                    {
+                      "name": "sum(is_high)",
+                      "expression": "SUM(`is_high`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(is_high)",
+                  "displayName": "High-risk suppliers"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "High-risk suppliers"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 4,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "s_kpi_expiry",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "s_expiry",
+                  "fields": [
+                    {
+                      "name": "sum(value_at_risk_usd)",
+                      "expression": "SUM(`value_at_risk_usd`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(value_at_risk_usd)",
+                  "displayName": "Stock value at risk of expiry",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "USD",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 1
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Stock value at risk of expiry"
+              }
+            }
+          },
+          "position": {
+            "x": 9,
+            "y": 4,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "s_country_chart",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "s_suppliers",
+                  "fields": [
+                    {
+                      "name": "supplier_country",
+                      "expression": "`supplier_country`"
+                    },
+                    {
+                      "name": "risk_tier",
+                      "expression": "`risk_tier`"
+                    },
+                    {
+                      "name": "count(supplier_id)",
+                      "expression": "COUNT(`supplier_id`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "supplier_country",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "Country"
+                },
+                "y": {
+                  "fieldName": "count(supplier_id)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Suppliers"
+                },
+                "color": {
+                  "fieldName": "risk_tier",
+                  "scale": {
+                    "type": "categorical",
+                    "mappings": [
+                      {
+                        "value": "High",
+                        "color": "#E15759"
+                      },
+                      {
+                        "value": "Medium",
+                        "color": "#F28E2C"
+                      },
+                      {
+                        "value": "Low",
+                        "color": "#59A14F"
+                      }
+                    ]
+                  },
+                  "displayName": "Risk tier"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Where suppliers are, by risk tier"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 7,
+            "width": 6,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "s_lt_chart",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "s_suppliers",
+                  "fields": [
+                    {
+                      "name": "supplier_category",
+                      "expression": "`supplier_category`"
+                    },
+                    {
+                      "name": "avg(avg_actual_lead_time_days)",
+                      "expression": "AVG(`avg_actual_lead_time_days`)"
+                    },
+                    {
+                      "name": "avg(p90_actual_lead_time_days)",
+                      "expression": "AVG(`p90_actual_lead_time_days`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "supplier_category",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "Category"
+                },
+                "y": {
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Days",
+                  "fields": [
+                    {
+                      "fieldName": "avg(avg_actual_lead_time_days)",
+                      "displayName": "Average actual lead time (days)"
+                    },
+                    {
+                      "fieldName": "avg(p90_actual_lead_time_days)",
+                      "displayName": "P90 actual lead time (days)"
+                    }
+                  ]
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Lead time by supplier category",
+                "showDescription": true,
+                "description": "Order to QC release. Plan on P90: 9 in 10 deliveries arrive within it"
+              },
+              "mark": {
+                "layout": "group"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 7,
+            "width": 6,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "s_orders_table",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "s_orders",
+                  "fields": [
+                    {
+                      "name": "ingredient_name",
+                      "expression": "`ingredient_name`"
+                    },
+                    {
+                      "name": "ingredient_type",
+                      "expression": "`ingredient_type`"
+                    },
+                    {
+                      "name": "action",
+                      "expression": "`action`"
+                    },
+                    {
+                      "name": "cover_weeks_now",
+                      "expression": "`cover_weeks_now`"
+                    },
+                    {
+                      "name": "need_date",
+                      "expression": "`need_date`"
+                    },
+                    {
+                      "name": "order_by_date",
+                      "expression": "`order_by_date`"
+                    },
+                    {
+                      "name": "recommended_supplier_name",
+                      "expression": "`recommended_supplier_name`"
+                    },
+                    {
+                      "name": "supplier_country",
+                      "expression": "`supplier_country`"
+                    },
+                    {
+                      "name": "supplier_risk_tier",
+                      "expression": "`supplier_risk_tier`"
+                    },
+                    {
+                      "name": "recommended_qty",
+                      "expression": "`recommended_qty`"
+                    },
+                    {
+                      "name": "qty_uom",
+                      "expression": "`qty_uom`"
+                    },
+                    {
+                      "name": "est_cost_usd",
+                      "expression": "`est_cost_usd`"
+                    },
+                    {
+                      "name": "impacted_medicines",
+                      "expression": "`impacted_medicines`"
+                    },
+                    {
+                      "name": "impacted_medicine_names",
+                      "expression": "`impacted_medicine_names`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "ingredient_name",
+                    "displayName": "Ingredient"
+                  },
+                  {
+                    "fieldName": "ingredient_type",
+                    "displayName": "Type"
+                  },
+                  {
+                    "fieldName": "action",
+                    "displayName": "Action",
+                    "style": {
+                      "type": "basic",
+                      "rules": [
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "EXPEDITE"
+                            },
+                            "operator": "="
+                          },
+                          "backgroundColor": {
+                            "hex": "#F8D0D0"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "Order within 2 weeks"
+                            },
+                            "operator": "="
+                          },
+                          "backgroundColor": {
+                            "hex": "#FCE3C4"
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "fieldName": "cover_weeks_now",
+                    "displayName": "Cover (weeks)",
+                    "format": {
+                      "type": "number",
+                      "decimalPlaces": {
+                        "type": "max",
+                        "places": 1
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "need_date",
+                    "displayName": "Need by"
+                  },
+                  {
+                    "fieldName": "order_by_date",
+                    "displayName": "Order by"
+                  },
+                  {
+                    "fieldName": "recommended_supplier_name",
+                    "displayName": "Supplier"
+                  },
+                  {
+                    "fieldName": "supplier_country",
+                    "displayName": "Country"
+                  },
+                  {
+                    "fieldName": "supplier_risk_tier",
+                    "displayName": "Supplier risk",
+                    "style": {
+                      "type": "basic",
+                      "rules": [
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "High"
+                            },
+                            "operator": "="
+                          },
+                          "backgroundColor": {
+                            "hex": "#F8D0D0"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "Medium"
+                            },
+                            "operator": "="
+                          },
+                          "backgroundColor": {
+                            "hex": "#FCE3C4"
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "fieldName": "recommended_qty",
+                    "displayName": "Qty",
+                    "format": {
+                      "type": "number",
+                      "abbreviation": "compact",
+                      "decimalPlaces": {
+                        "type": "max",
+                        "places": 1
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "qty_uom",
+                    "displayName": "Unit"
+                  },
+                  {
+                    "fieldName": "est_cost_usd",
+                    "displayName": "Cost",
+                    "format": {
+                      "type": "number-currency",
+                      "currencyCode": "USD",
+                      "abbreviation": "compact",
+                      "decimalPlaces": {
+                        "type": "max",
+                        "places": 1
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "impacted_medicines",
+                    "displayName": "Medicines affected"
+                  },
+                  {
+                    "fieldName": "impacted_medicine_names",
+                    "displayName": "Which"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Order recommendations"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 13,
+            "width": 12,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "s_sup_table",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "s_suppliers",
+                  "fields": [
+                    {
+                      "name": "supplier_name",
+                      "expression": "`supplier_name`"
+                    },
+                    {
+                      "name": "supplier_category",
+                      "expression": "`supplier_category`"
+                    },
+                    {
+                      "name": "supplier_country",
+                      "expression": "`supplier_country`"
+                    },
+                    {
+                      "name": "risk_score",
+                      "expression": "`risk_score`"
+                    },
+                    {
+                      "name": "risk_tier",
+                      "expression": "`risk_tier`"
+                    },
+                    {
+                      "name": "on_time_rate",
+                      "expression": "`on_time_rate`"
+                    },
+                    {
+                      "name": "p90_actual_lead_time_days",
+                      "expression": "`p90_actual_lead_time_days`"
+                    },
+                    {
+                      "name": "lead_time_gap_days",
+                      "expression": "`lead_time_gap_days`"
+                    },
+                    {
+                      "name": "reject_rate",
+                      "expression": "`reject_rate`"
+                    },
+                    {
+                      "name": "price_change_12m",
+                      "expression": "`price_change_12m`"
+                    },
+                    {
+                      "name": "single_source_ingredients",
+                      "expression": "`single_source_ingredients`"
+                    },
+                    {
+                      "name": "active_disruption",
+                      "expression": "`active_disruption`"
+                    },
+                    {
+                      "name": "risk_drivers",
+                      "expression": "`risk_drivers`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "supplier_name",
+                    "displayName": "Supplier"
+                  },
+                  {
+                    "fieldName": "supplier_category",
+                    "displayName": "Category"
+                  },
+                  {
+                    "fieldName": "supplier_country",
+                    "displayName": "Country"
+                  },
+                  {
+                    "fieldName": "risk_score",
+                    "displayName": "Risk score",
+                    "format": {
+                      "type": "number",
+                      "decimalPlaces": {
+                        "type": "max",
+                        "places": 1
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "risk_tier",
+                    "displayName": "Tier",
+                    "style": {
+                      "type": "basic",
+                      "rules": [
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "High"
+                            },
+                            "operator": "="
+                          },
+                          "backgroundColor": {
+                            "hex": "#F8D0D0"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "Medium"
+                            },
+                            "operator": "="
+                          },
+                          "backgroundColor": {
+                            "hex": "#FCE3C4"
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "fieldName": "on_time_rate",
+                    "displayName": "On time",
+                    "format": {
+                      "type": "number-percent",
+                      "decimalPlaces": {
+                        "type": "max",
+                        "places": 0
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "p90_actual_lead_time_days",
+                    "displayName": "P90 lead time (d)",
+                    "format": {
+                      "type": "number",
+                      "decimalPlaces": {
+                        "type": "max",
+                        "places": 1
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "lead_time_gap_days",
+                    "displayName": "Slower than quoted (d)",
+                    "format": {
+                      "type": "number",
+                      "decimalPlaces": {
+                        "type": "max",
+                        "places": 1
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "reject_rate",
+                    "displayName": "Rejected",
+                    "format": {
+                      "type": "number-percent",
+                      "decimalPlaces": {
+                        "type": "max",
+                        "places": 0
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "price_change_12m",
+                    "displayName": "Price change 12m",
+                    "format": {
+                      "type": "number-percent",
+                      "decimalPlaces": {
+                        "type": "max",
+                        "places": 0
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "single_source_ingredients",
+                    "displayName": "Single-source items"
+                  },
+                  {
+                    "fieldName": "active_disruption",
+                    "displayName": "Active disruption"
+                  },
+                  {
+                    "fieldName": "risk_drivers",
+                    "displayName": "Drivers"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Supplier risk ranking"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 19,
+            "width": 12,
+            "height": 7
+          }
+        },
+        {
+          "widget": {
+            "name": "s_expiry_table",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "s_expiry",
+                  "fields": [
+                    {
+                      "name": "stock_type",
+                      "expression": "`stock_type`"
+                    },
+                    {
+                      "name": "item_name",
+                      "expression": "`item_name`"
+                    },
+                    {
+                      "name": "lot_id",
+                      "expression": "`lot_id`"
+                    },
+                    {
+                      "name": "facility_id",
+                      "expression": "`facility_id`"
+                    },
+                    {
+                      "name": "limit_date",
+                      "expression": "`limit_date`"
+                    },
+                    {
+                      "name": "days_to_limit",
+                      "expression": "`days_to_limit`"
+                    },
+                    {
+                      "name": "qty_at_risk",
+                      "expression": "`qty_at_risk`"
+                    },
+                    {
+                      "name": "qty_uom",
+                      "expression": "`qty_uom`"
+                    },
+                    {
+                      "name": "value_at_risk_usd",
+                      "expression": "`value_at_risk_usd`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "stock_type",
+                    "displayName": "Stock"
+                  },
+                  {
+                    "fieldName": "item_name",
+                    "displayName": "Item"
+                  },
+                  {
+                    "fieldName": "lot_id",
+                    "displayName": "Lot"
+                  },
+                  {
+                    "fieldName": "facility_id",
+                    "displayName": "Location"
+                  },
+                  {
+                    "fieldName": "limit_date",
+                    "displayName": "Expiry / retest"
+                  },
+                  {
+                    "fieldName": "days_to_limit",
+                    "displayName": "Days left"
+                  },
+                  {
+                    "fieldName": "qty_at_risk",
+                    "displayName": "Qty at risk",
+                    "format": {
+                      "type": "number",
+                      "abbreviation": "compact",
+                      "decimalPlaces": {
+                        "type": "max",
+                        "places": 1
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "qty_uom",
+                    "displayName": "Unit"
+                  },
+                  {
+                    "fieldName": "value_at_risk_usd",
+                    "displayName": "Value at risk",
+                    "format": {
+                      "type": "number-currency",
+                      "currencyCode": "USD",
+                      "abbreviation": "compact",
+                      "decimalPlaces": {
+                        "type": "max",
+                        "places": 1
+                      }
+                    }
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Lots that will expire before they are used"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 26,
+            "width": 12,
+            "height": 4
+          }
+        }
+      ]
+    }
+  ],
+  "uiSettings": {
+    "theme": {
+      "canvasBackgroundColor": {
+        "light": "#F7F9FA",
+        "dark": "#1F272D"
+      },
+      "widgetBackgroundColor": {
+        "light": "#FFFFFF",
+        "dark": "#11171C"
+      },
+      "widgetBorderColor": {
+        "light": "#FFFFFF",
+        "dark": "#11171C"
+      },
+      "fontColor": {
+        "light": "#11171C",
+        "dark": "#E8ECF0"
+      },
+      "selectionColor": {
+        "light": "#2272B4",
+        "dark": "#8ACAFF"
+      },
+      "visualizationColors": [
+        "#4E79A7",
+        "#F28E2C",
+        "#76B7B2",
+        "#B07AA1",
+        "#EDC948",
+        "#9C755F",
+        "#59A14F"
+      ],
+      "widgetHeaderAlignment": "LEFT"
+    }
+  }
+}
