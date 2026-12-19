@@ -62,8 +62,20 @@ def rule(op, value, color):
             "backgroundColor": {"hex": color}}
 
 
-BAND_RULES = [rule("=", "High", "#F8D0D0"), rule("=", "Medium", "#FCE3C4")]
-ACTION_RULES = [rule("=", URGENT, "#F8D0D0"), rule("=", ORDER_SOON, "#FCE3C4")]
+# Color key: red = act now, amber = watch, green = OK. Ingredient types get soft tags.
+RED_BG, AMBER_BG, GREEN_BG = "#FCEBEB", "#FAEEDA", "#EAF3DE"
+BAND_RULES = [rule("=", "High", RED_BG), rule("=", "Medium", AMBER_BG), rule("=", "Low", GREEN_BG)]
+ACTION_RULES = [rule("=", URGENT, RED_BG), rule("=", ORDER_SOON, AMBER_BG), rule("=", "Plan an order later", "#E6F1FB"),
+                rule("=", "Enough stock", GREEN_BG), rule("=", "Made in-house", GREEN_BG)]
+KIND_RULES = [rule("=", "Active ingredient", "#EEEDFE"), rule("=", "Inactive ingredient", "#E1F5EE"),
+              rule("=", "Packaging material", "#F1EFE8"), rule("=", "Finished medicine", "#E6F1FB")]
+PROB_RULES = [rule(">=", 0.147, RED_BG), rule(">=", 0.0735, AMBER_BG), rule("<", 0.0735, GREEN_BG)]
+WEEKS_RULES = [rule("<", 2, RED_BG), rule("<", 4, AMBER_BG), rule(">=", 4, GREEN_BG)]
+DAYS_RULES = [rule("<", 7, RED_BG), rule("<", 14, AMBER_BG), rule(">=", 14, GREEN_BG)]
+SCORE_RULES = [rule(">=", 45, RED_BG), rule(">=", 25, AMBER_BG), rule("<", 25, GREEN_BG)]
+ONTIME_RULES = [rule("<", 0.7, RED_BG), rule("<", 0.85, AMBER_BG), rule(">=", 0.85, GREEN_BG)]
+EXPIRY_RULES = [rule("<", 90, RED_BG), rule("<", 180, AMBER_BG), rule(">=", 180, GREEN_BG)]
+KEY = "Color key: **red** = act now, **amber** = watch, **green** = OK."
 
 
 def filt(name, kind, title, bindings, p, default=None):
@@ -96,7 +108,7 @@ M_DATASETS = [d for d in DATASETS if d.startswith("m_")]
 p1 = [
     text("m_title", ["## Medicine 360\n", "\n",
                      "Pick a medicine to see **whether it will run out, why, and what to order to prevent it**. "
-                     "Ingredient stock is the plant's total, shared with other medicines that use the same ingredient."], pos(0, 0, 6, 2)),
+                     "Ingredient stock is the plant's total, shared with other medicines that use the same ingredient. ", KEY], pos(0, 0, 6, 2)),
     filt("f_medicine", "filter-single-select", "Medicine", [(d, "medicine_name") for d in M_DATASETS], pos(6, 0, 2, 2),
          default=[DEFAULT_MEDICINE]),
     filt("f_m_dc", "filter-multi-select", "Regional warehouse",
@@ -114,10 +126,10 @@ p1 = [
     counter("m_kpi_short", "m_header", "MAX", "components_short", "Ingredients running short", pos(9, 2, 3, 3),
             desc="Need an urgent order or an order within 2 weeks"),
     table("m_dc_table", "m_dc_risk", [
-        ("warehouse", "Warehouse"), ("dc_city", "City"), ("stockout_prob", "Chance of running out", PCT),
-        ("risk_band", "Risk level", None, BAND_RULES), ("days_of_supply", "Days of stock left", NUM1),
+        ("warehouse", "Warehouse"), ("dc_city", "City"), ("stockout_prob", "Chance of running out", PCT, PROB_RULES),
+        ("risk_band", "Risk level", None, BAND_RULES), ("days_of_supply", "Days of stock left", NUM1, DAYS_RULES),
         ("usable_packs", "Usable packs", NUM0), ("rm_constraining_ingredient", "Scarcest ingredient"),
-        ("rm_min_cover_weeks", "Weeks of it left", NUM1), ("risk_reasons", "Why")],
+        ("rm_min_cover_weeks", "Weeks of it left", NUM1, WEEKS_RULES), ("risk_reasons", "Why")],
         "Will it run out? By warehouse", pos(0, 5, 12, 5)),
     chart("m_trend_chart", "line", "m_trend",
           [("weekly(week_start)", 'DATE_TRUNC("WEEK", `week_start`)'), ("sum(demand_packs)", "SUM(`demand_packs`)"),
@@ -129,15 +141,14 @@ p1 = [
                {"fieldName": "sum(usable_packs)", "displayName": "Stock available (packs)"}]}},
           "Ordered vs delivered vs stock (weekly, all warehouses)", pos(0, 10, 8, 6), desc="Where deliveries fall below orders, patients went without"),
     table("m_fg_table", "m_fg_lots", [("warehouse", "Warehouse"), ("fg_lot_id", "Batch"), ("qty_on_hand", "Packs", NUM0),
-                                      ("expiry_date", "Use-by date"), ("days_to_expiry", "Days left", None,
-                                                                    [rule("<", 90, "#F8D0D0")])],
+                                      ("expiry_date", "Use-by date"), ("days_to_expiry", "Days left", None, EXPIRY_RULES)],
           "Finished stock by batch", pos(8, 10, 4, 6)),
     text("m_sec_supply", ["### What is it made of, and do we have it?"], pos(0, 16, 12, 1)),
     table("m_recipe_table", "m_recipe", [
-        ("ingredient_name", "Ingredient"), ("ingredient_type", "Type"), ("qty_per_unit", "Per capsule / tablet / dose", NUM1),
+        ("ingredient_name", "Ingredient"), ("ingredient_type", "Type", None, KIND_RULES), ("qty_per_unit", "Per capsule / tablet / dose", NUM1),
         ("qty_per_unit_uom", "Unit"), ("qty_per_batch", "Per batch", NUM1), ("qty_uom", "Batch unit"),
         ("usable_now", "Ready to use", NUM0), ("in_qc_now", "Being quality-tested", NUM0), ("open_po_qty", "On order", NUM0),
-        ("cover_weeks_now", "Weeks of stock left", NUM1, [rule("<", 2, "#F8D0D0"), rule("<", 4, "#FCE3C4")]),
+        ("cover_weeks_now", "Weeks of stock left", NUM1, WEEKS_RULES),
         ("need_date", "Runs out on"), ("action", "Action", None, ACTION_RULES),
         ("shared_with_medicines", "Also used by (medicines)")],
         "What goes into it, and how long the ingredients will last", pos(0, 17, 12, 5),
@@ -145,7 +156,7 @@ p1 = [
     table("m_rm_table", "m_rm_lots", [
         ("ingredient_name", "Ingredient"), ("rm_lot_id", "Batch"), ("supplier_name", "Supplier"),
         ("received_date", "Received"), ("release_date", "Approved for use"), ("dating_type", "Date type"),
-        ("limit_date", "Use-by date"), ("days_to_limit", "Days left", None, [rule("<", 90, "#F8D0D0"), rule("<", 180, "#FCE3C4")]),
+        ("limit_date", "Use-by date"), ("days_to_limit", "Days left", None, EXPIRY_RULES),
         ("qty_remaining", "Quantity left", NUM0), ("qty_uom", "Unit"), ("status", "Status")],
         "Ingredient stock by batch (approved, or still being tested)", pos(0, 22, 12, 6)),
     text("m_sec_suppliers", ["### Who supplies it, and what should we do?"], pos(0, 28, 12, 1)),
@@ -153,8 +164,8 @@ p1 = [
         ("ingredient_name", "Ingredient"), ("supplier_name", "Supplier"), ("country", "Country"), ("role", "Role"),
         ("current_price_usd", "Price (USD)", {"type": "number-currency", "currencyCode": "USD", "decimalPlaces": {"type": "max", "places": 4}}),
         ("price_uom", "Per"), ("transport_mode", "Shipped by"), ("quoted_lead_time_days", "Promised delivery (days)"),
-        ("p90_actual_lead_time_days", "Realistic delivery (days)", NUM1), ("on_time_rate", "On-time deliveries", PCT),
-        ("risk_score", "Risk score", NUM1), ("risk_tier", "Risk level", None, BAND_RULES),
+        ("p90_actual_lead_time_days", "Realistic delivery (days)", NUM1), ("on_time_rate", "On-time deliveries", PCT, ONTIME_RULES),
+        ("risk_score", "Risk score", NUM1, SCORE_RULES), ("risk_tier", "Risk level", None, BAND_RULES),
         ("active_disruption", "Current problem"), ("risk_drivers", "Why risky")],
         "Approved suppliers per ingredient", pos(0, 29, 12, 6)),
     table("m_orders_table", "m_orders", [
@@ -170,7 +181,7 @@ N3 = ["n_medicines", "n_dc", "n_trend"]
 p2 = [
     text("n_title", ["## Network overview\n", "\n",
                      "Early warning for all 83 medicines across 5 regional warehouses. The model spots 8 in 10 shortages, "
-                     "on average about 3 weeks before they happen."], pos(0, 0, 12, 2)),
+                     "on average about 3 weeks before they happen. ", KEY], pos(0, 0, 12, 2)),
     filt("f_n_dc", "filter-multi-select", "Regional warehouse", [("n_dc", "warehouse"), ("n_trend", "warehouse")], pos(0, 2, 3, 2)),
     filt("f_n_class", "filter-multi-select", "Therapeutic class", [(d, "therapeutic_class") for d in N3], pos(3, 2, 3, 2)),
     filt("f_n_form", "filter-multi-select", "Dosage form", [(d, "dosage_form") for d in N3], pos(6, 2, 2, 2)),
@@ -194,18 +205,18 @@ p2 = [
           "Medicines out of stock per week", pos(6, 7, 6, 6)),
     table("n_med_table", "n_medicines", [
         ("medicine_name", "Medicine"), ("therapeutic_class", "Class"), ("dosage_form", "Form"), ("essential", "Essential"),
-        ("risk_band", "Risk level", None, BAND_RULES), ("max_stockout_prob", "Chance of running out", PCT), ("dcs_high_risk", "Warehouses at risk"),
-        ("min_days_of_supply", "Fewest days of stock left", NUM1), ("rm_constraining_ingredient", "Scarcest ingredient"),
+        ("risk_band", "Risk level", None, BAND_RULES), ("max_stockout_prob", "Chance of running out", PCT, PROB_RULES), ("dcs_high_risk", "Warehouses at risk"),
+        ("min_days_of_supply", "Fewest days of stock left", NUM1, DAYS_RULES), ("rm_constraining_ingredient", "Scarcest ingredient"),
         ("top_reasons", "Why")],
-        "Medicines ranked by stockout risk", pos(0, 13, 12, 8), desc="Open Medicine 360 and pick a medicine to see its full chain"),
+        "Medicines ranked by chance of running out", pos(0, 13, 12, 8), desc="Open Medicine 360 and pick a medicine to see its full chain"),
 ]
 
 # ------------------------------------------------------------------ Page 3: Suppliers & planning
 p3 = [
     text("s_title", ["## Suppliers & planning\n", "\n",
                      "Which suppliers put our medicines at risk, and what to order in the next 12 weeks. Delivery times "
-                     "are what suppliers really achieved, not what they promised. Costs exclude freight."], pos(0, 0, 12, 2)),
-    filt("f_s_cat", "filter-multi-select", "Supplier category", [("s_suppliers", "supplier_category")], pos(0, 2, 3, 2)),
+                     "are what suppliers really achieved, not what they promised. Costs exclude freight. ", KEY], pos(0, 0, 12, 2)),
+    filt("f_s_cat", "filter-multi-select", "What they supply", [("s_suppliers", "supplier_category")], pos(0, 2, 3, 2)),
     filt("f_s_country", "filter-multi-select", "Supplier country",
          [("s_suppliers", "supplier_country"), ("s_orders", "supplier_country")], pos(3, 2, 3, 2)),
     {"widget": {"name": "f_s_tier", "queries": [
@@ -239,22 +250,22 @@ p3 = [
           "How long suppliers take to deliver", pos(6, 7, 6, 6), mark={"layout": "group"},
           desc="From placing the order to approval for use. 9 in 10 deliveries arrive within the worst-case figure"),
     table("s_orders_table", "s_orders", [
-        ("ingredient_name", "Ingredient"), ("ingredient_type", "Type"), ("action", "Action", None, ACTION_RULES),
-        ("cover_weeks_now", "Weeks of stock left", NUM1), ("need_date", "Needed by"), ("order_by_date", "Order by"),
+        ("ingredient_name", "Ingredient"), ("ingredient_type", "Type", None, KIND_RULES), ("action", "Action", None, ACTION_RULES),
+        ("cover_weeks_now", "Weeks of stock left", NUM1, WEEKS_RULES), ("need_date", "Needed by"), ("order_by_date", "Order by"),
         ("recommended_supplier_name", "Supplier"), ("supplier_country", "Country"), ("supplier_risk_tier", "Supplier risk", None, BAND_RULES),
         ("recommended_qty", "Quantity", NUM0), ("qty_uom", "Unit"), ("est_cost_usd", "Cost", USD),
         ("impacted_medicines", "Medicines affected"), ("impacted_medicine_names", "Which")],
         "Order recommendations", pos(0, 13, 12, 6)),
     table("s_sup_table", "s_suppliers", [
-        ("supplier_name", "Supplier"), ("supplier_category", "Category"), ("supplier_country", "Country"),
-        ("risk_score", "Risk score", NUM1), ("risk_tier", "Risk level", None, BAND_RULES), ("on_time_rate", "On-time deliveries", PCT),
+        ("supplier_name", "Supplier"), ("supplier_category", "Supplies", None, KIND_RULES), ("supplier_country", "Country"),
+        ("risk_score", "Risk score", NUM1, SCORE_RULES), ("risk_tier", "Risk level", None, BAND_RULES), ("on_time_rate", "On-time deliveries", PCT, ONTIME_RULES),
         ("p90_actual_lead_time_days", "Realistic delivery (days)", NUM1), ("lead_time_gap_days", "Days later than promised", NUM1),
         ("reject_rate", "Deliveries rejected", PCT), ("price_change_12m", "Price change (12 months)", PCT),
         ("single_source_ingredients", "Ingredients only they supply"), ("active_disruption", "Current problem"), ("risk_drivers", "Why risky")],
         "Supplier risk ranking", pos(0, 19, 12, 7)),
     table("s_expiry_table", "s_expiry", [
-        ("stock_type", "Stock"), ("item_name", "Item"), ("lot_id", "Batch"), ("warehouse", "Location"),
-        ("limit_date", "Use-by date"), ("days_to_limit", "Days left"), ("qty_at_risk", "Quantity that will expire", NUM0),
+        ("stock_type", "Stock", None, KIND_RULES), ("item_name", "Item"), ("lot_id", "Batch"), ("warehouse", "Location"),
+        ("limit_date", "Use-by date"), ("days_to_limit", "Days left", None, EXPIRY_RULES), ("qty_at_risk", "Quantity that will expire", NUM0),
         ("qty_uom", "Unit"), ("value_at_risk_usd", "Value at risk", USD)],
         "Stock that will expire before it is used", pos(0, 26, 12, 4)),
 ]

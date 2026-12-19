@@ -8,6 +8,7 @@ DEFAULT_MEDICINE = "Oseltamivir 75 mg capsule"
 # Business-friendly labels. Queries write WAREHOUSE(col) / ACTION(col); expanded at the bottom of this file.
 WAREHOUSE_NAMES = {"DC_EAST": "East", "DC_SOUTH": "South", "DC_CENTRAL": "Central", "DC_WEST": "West",
                    "DC_NW": "Northwest", "PLANT_NJ": "Plant (New Jersey)"}
+KIND_NAMES = {'API': 'Active ingredient', 'excipient': 'Inactive ingredient', 'packaging': 'Packaging material'}
 ACTION_NAMES = {1: "Urgent: order now (will still arrive late)", 2: "Order within 2 weeks",
                 3: "Plan an order later", 4: "Enough stock"}
 URGENT, ORDER_SOON = ACTION_NAMES[1], ACTION_NAMES[2]
@@ -15,7 +16,7 @@ URGENT, ORDER_SOON = ACTION_NAMES[1], ACTION_NAMES[2]
 DATASETS = {
     # ---------------- Page 1: Medicine 360 ----------------
     "m_header": ("Medicine summary", """
-SELECT r.medicine_name, m.therapeutic_class, m.dosage_form, m.pack_description,
+SELECT r.medicine_name, m.therapeutic_class, initcap(replace(m.dosage_form, '_', ' ')) AS dosage_form, m.pack_description,
        CASE WHEN m.essential_medicine THEN 'Yes' ELSE 'No' END AS essential,
        r.risk_band, r.max_stockout_prob, r.dcs_high_risk, r.min_days_of_supply, r.network_cover_weeks,
        r.top_reasons, c.components, c.components_short
@@ -51,7 +52,7 @@ WHERE l.qty_on_hand > 0
 ORDER BY l.expiry_date
 """),
     "m_recipe": ("Recipe and component cover", """
-SELECT m.medicine_name, i.ingredient_name, i.ingredient_type, rc.component_role,
+SELECT m.medicine_name, i.ingredient_name, KIND(i.ingredient_type) AS ingredient_type, rc.component_role,
        rc.qty_per_unit, rc.qty_per_unit_uom, rc.qty_per_batch, rc.qty_uom, rc.batch_size_units,
        p.usable_now, p.in_qc_now, p.open_po_qty, p.cover_weeks_now, p.need_date,
        COALESCE(ACTION(p.priority), 'Made in-house') AS action, s.shared_with_medicines
@@ -82,7 +83,7 @@ SELECT m.medicine_name, i.ingredient_name, sp.supplier_name, sp.country,
        CASE WHEN a.is_primary THEN 'Primary' ELSE 'Alternate' END AS role,
        a.current_price_usd, a.price_uom, a.transport_mode, a.quoted_lead_time_days,
        lt.p90_actual_lead_time_days, lt.receipts, sp.on_time_rate, sp.risk_score, sp.risk_tier,
-       COALESCE(sp.active_disruption_type, '') AS active_disruption, sp.risk_drivers
+       COALESCE(replace(sp.active_disruption_type, '_', ' '), '') AS active_disruption, sp.risk_drivers
 FROM silver_recipe rc
 JOIN silver_medicine m USING (medicine_id)
 JOIN silver_ingredient i USING (ingredient_id)
@@ -103,7 +104,7 @@ ORDER BY p.priority, p.need_date
 """),
     # ---------------- Page 2: Network overview ----------------
     "n_medicines": ("Medicine risk (network)", """
-SELECT r.medicine_name, r.therapeutic_class, r.dosage_form,
+SELECT r.medicine_name, r.therapeutic_class, initcap(replace(r.dosage_form, '_', ' ')) AS dosage_form,
        CASE WHEN r.essential_medicine THEN 'Yes' ELSE 'No' END AS essential,
        r.risk_band, r.max_stockout_prob, r.dcs_high_risk, r.min_days_of_supply, r.rm_constraining_ingredient,
        r.top_reasons,
@@ -113,13 +114,13 @@ FROM gold_medicine_risk r
 ORDER BY r.max_stockout_prob DESC
 """),
     "n_dc": ("Medicine x DC risk", """
-SELECT WAREHOUSE(p.facility_id) AS warehouse, m.therapeutic_class, m.dosage_form,
+SELECT WAREHOUSE(p.facility_id) AS warehouse, m.therapeutic_class, initcap(replace(m.dosage_form, '_', ' ')) AS dosage_form,
        CASE WHEN m.essential_medicine THEN 'Yes' ELSE 'No' END AS essential,
        p.risk_band, CASE WHEN p.risk_band = 'High' THEN 1 ELSE 0 END AS is_alert
 FROM gold_stockout_predictions p JOIN silver_medicine m USING (medicine_id)
 """),
     "n_trend": ("Weekly stockouts (network)", """
-SELECT i.week_start, WAREHOUSE(i.facility_id) AS warehouse, m.therapeutic_class, m.dosage_form,
+SELECT i.week_start, WAREHOUSE(i.facility_id) AS warehouse, m.therapeutic_class, initcap(replace(m.dosage_form, '_', ' ')) AS dosage_form,
        CASE WHEN m.essential_medicine THEN 'Yes' ELSE 'No' END AS essential,
        CAST(i.stockout_flag AS INT) AS stockout, i.unmet_packs, i.demand_packs
 FROM silver_fg_inventory_weekly i JOIN silver_medicine m USING (medicine_id)
@@ -128,16 +129,16 @@ WHERE i.facility_id <> 'PLANT_NJ'
 """),
     # ---------------- Page 3: Suppliers & planning ----------------
     "s_suppliers": ("Supplier risk", """
-SELECT supplier_id, supplier_name, supplier_category, country AS supplier_country, risk_tier, risk_score,
+SELECT supplier_id, supplier_name, KIND(supplier_category) AS supplier_category, country AS supplier_country, risk_tier, risk_score,
        on_time_rate, avg_actual_lead_time_days, p90_actual_lead_time_days, lead_time_gap_days, reject_rate,
-       price_change_12m_pct / 100 AS price_change_12m, spend_usd, single_source_ingredients,
-       COALESCE(active_disruption_type, '') AS active_disruption, risk_drivers,
+       price_change_12m_pct AS price_change_12m, spend_usd, single_source_ingredients,
+       COALESCE(replace(active_disruption_type, '_', ' '), '') AS active_disruption, risk_drivers,
        CASE WHEN risk_tier = 'High' THEN 1 ELSE 0 END AS is_high
 FROM gold_supplier_risk WHERE receipts > 0
 ORDER BY risk_score DESC
 """),
     "s_orders": ("Order recommendations", """
-SELECT p.ingredient_name, p.ingredient_type, ACTION(p.priority) AS action, p.action AS action_detail,
+SELECT p.ingredient_name, KIND(p.ingredient_type) AS ingredient_type, ACTION(p.priority) AS action, p.action AS action_detail,
        p.priority, p.cover_weeks_now, p.need_date, p.order_by_date, p.recommended_supplier_name,
        p.supplier_country, s.risk_tier AS supplier_risk_tier, p.recommended_qty, p.qty_uom, p.unit_price_usd,
        p.est_cost_usd, p.impacted_medicines, p.impacted_essential, p.impacted_medicine_names,
@@ -147,7 +148,7 @@ WHERE p.priority < 4
 ORDER BY p.priority, p.need_date
 """),
     "s_expiry": ("Expiry risk", """
-SELECT e.stock_type, e.item_name, COALESCE(i.ingredient_type, 'finished good') AS ingredient_type, e.lot_id,
+SELECT CASE e.stock_type WHEN 'raw_material' THEN 'Ingredient' ELSE 'Finished medicine' END AS stock_type, e.item_name, COALESCE(KIND(i.ingredient_type), 'Finished medicine') AS ingredient_type, e.lot_id,
        WAREHOUSE(e.facility_id) AS warehouse, e.limit_date, e.days_to_limit, e.qty, e.qty_at_risk, e.qty_uom, e.value_at_risk_usd
 FROM gold_expiry_risk e LEFT JOIN silver_ingredient i ON i.ingredient_id = e.item_id
 WHERE e.qty_at_risk > 0
@@ -159,7 +160,8 @@ ORDER BY e.value_at_risk_usd DESC
 def _expand(sql):
     wh = lambda m: "CASE " + m.group(1) + " " + " ".join(f"WHEN '{k}' THEN '{v}'" for k, v in WAREHOUSE_NAMES.items()) + " ELSE " + m.group(1) + " END"
     ac = lambda m: "CASE " + m.group(1) + " " + " ".join(f"WHEN {k} THEN '{v}'" for k, v in ACTION_NAMES.items()) + " END"
-    return re.sub(r"ACTION\(([\w.]+)\)", ac, re.sub(r"WAREHOUSE\(([\w.]+)\)", wh, sql))
+    kd = lambda m: "CASE " + m.group(1) + " " + " ".join(f"WHEN '{k}' THEN '{v}'" for k, v in KIND_NAMES.items()) + " ELSE " + m.group(1) + " END"
+    return re.sub(r"KIND\(([\w.]+)\)", kd, re.sub(r"ACTION\(([\w.]+)\)", ac, re.sub(r"WAREHOUSE\(([\w.]+)\)", wh, sql)))
 
 
 DATASETS = {k: (v[0], _expand(v[1])) for k, v in DATASETS.items()}

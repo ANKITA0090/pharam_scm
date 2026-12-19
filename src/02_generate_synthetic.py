@@ -287,8 +287,8 @@ PRICE_FACTOR = {"India": 0.90, "China": 0.85, "USA": 1.50, "Germany": 1.30, "Ita
                 "Switzerland": 1.45, "Japan": 1.40}
 PREFIX = ["Aurora", "Zenith", "Helix", "Meridian", "Crescent", "Lotus", "Vertex", "Sapphire", "Orion", "Nimbus",
           "Kestrel", "Cobalt", "Juniper", "Solace", "Atlas", "Banyan", "Cedar", "Delta", "Ember", "Fable"]
-CATEGORY_SUFFIX = {"API": ["Pharma Ltd", "Fine Chemicals", "API Industries", "Life Sciences", "Biologics"],
-                   "excipient": ["Chem Co", "Excipients Inc"], "packaging": ["Packaging Co", "Pack Solutions"]}
+CATEGORY_SUFFIX = {"API": ["Pharma Ltd", "Fine Chemicals", "Drug Substances", "Life Sciences", "Biologics"],
+                   "excipient": ["Chem Co", "Ingredients Inc"], "packaging": ["Packaging Co", "Pack Solutions"]}
 CATEGORY_COUNT = {"API": 36, "excipient": 14, "packaging": 10}
 
 countries = list(COUNTRIES)

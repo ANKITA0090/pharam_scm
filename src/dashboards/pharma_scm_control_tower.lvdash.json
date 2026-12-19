@@ -4,7 +4,7 @@
       "name": "m_header",
       "displayName": "Medicine summary",
       "queryLines": [
-        "SELECT r.medicine_name, m.therapeutic_class, m.dosage_form, m.pack_description,\n",
+        "SELECT r.medicine_name, m.therapeutic_class, initcap(replace(m.dosage_form, '_', ' ')) AS dosage_form, m.pack_description,\n",
         "       CASE WHEN m.essential_medicine THEN 'Yes' ELSE 'No' END AS essential,\n",
         "       r.risk_band, r.max_stockout_prob, r.dcs_high_risk, r.min_days_of_supply, r.network_cover_weeks,\n",
         "       r.top_reasons, c.components, c.components_short\n",
@@ -56,7 +56,7 @@
       "name": "m_recipe",
       "displayName": "Recipe and component cover",
       "queryLines": [
-        "SELECT m.medicine_name, i.ingredient_name, i.ingredient_type, rc.component_role,\n",
+        "SELECT m.medicine_name, i.ingredient_name, CASE i.ingredient_type WHEN 'API' THEN 'Active ingredient' WHEN 'excipient' THEN 'Inactive ingredient' WHEN 'packaging' THEN 'Packaging material' ELSE i.ingredient_type END AS ingredient_type, rc.component_role,\n",
         "       rc.qty_per_unit, rc.qty_per_unit_uom, rc.qty_per_batch, rc.qty_uom, rc.batch_size_units,\n",
         "       p.usable_now, p.in_qc_now, p.open_po_qty, p.cover_weeks_now, p.need_date,\n",
         "       COALESCE(CASE p.priority WHEN 1 THEN 'Urgent: order now (will still arrive late)' WHEN 2 THEN 'Order within 2 weeks' WHEN 3 THEN 'Plan an order later' WHEN 4 THEN 'Enough stock' END, 'Made in-house') AS action, s.shared_with_medicines\n",
@@ -95,7 +95,7 @@
         "       CASE WHEN a.is_primary THEN 'Primary' ELSE 'Alternate' END AS role,\n",
         "       a.current_price_usd, a.price_uom, a.transport_mode, a.quoted_lead_time_days,\n",
         "       lt.p90_actual_lead_time_days, lt.receipts, sp.on_time_rate, sp.risk_score, sp.risk_tier,\n",
-        "       COALESCE(sp.active_disruption_type, '') AS active_disruption, sp.risk_drivers\n",
+        "       COALESCE(replace(sp.active_disruption_type, '_', ' '), '') AS active_disruption, sp.risk_drivers\n",
         "FROM silver_recipe rc\n",
         "JOIN silver_medicine m USING (medicine_id)\n",
         "JOIN silver_ingredient i USING (ingredient_id)\n",
@@ -123,7 +123,7 @@
       "name": "n_medicines",
       "displayName": "Medicine risk (network)",
       "queryLines": [
-        "SELECT r.medicine_name, r.therapeutic_class, r.dosage_form,\n",
+        "SELECT r.medicine_name, r.therapeutic_class, initcap(replace(r.dosage_form, '_', ' ')) AS dosage_form,\n",
         "       CASE WHEN r.essential_medicine THEN 'Yes' ELSE 'No' END AS essential,\n",
         "       r.risk_band, r.max_stockout_prob, r.dcs_high_risk, r.min_days_of_supply, r.rm_constraining_ingredient,\n",
         "       r.top_reasons,\n",
@@ -137,7 +137,7 @@
       "name": "n_dc",
       "displayName": "Medicine x DC risk",
       "queryLines": [
-        "SELECT CASE p.facility_id WHEN 'DC_EAST' THEN 'East' WHEN 'DC_SOUTH' THEN 'South' WHEN 'DC_CENTRAL' THEN 'Central' WHEN 'DC_WEST' THEN 'West' WHEN 'DC_NW' THEN 'Northwest' WHEN 'PLANT_NJ' THEN 'Plant (New Jersey)' ELSE p.facility_id END AS warehouse, m.therapeutic_class, m.dosage_form,\n",
+        "SELECT CASE p.facility_id WHEN 'DC_EAST' THEN 'East' WHEN 'DC_SOUTH' THEN 'South' WHEN 'DC_CENTRAL' THEN 'Central' WHEN 'DC_WEST' THEN 'West' WHEN 'DC_NW' THEN 'Northwest' WHEN 'PLANT_NJ' THEN 'Plant (New Jersey)' ELSE p.facility_id END AS warehouse, m.therapeutic_class, initcap(replace(m.dosage_form, '_', ' ')) AS dosage_form,\n",
         "       CASE WHEN m.essential_medicine THEN 'Yes' ELSE 'No' END AS essential,\n",
         "       p.risk_band, CASE WHEN p.risk_band = 'High' THEN 1 ELSE 0 END AS is_alert\n",
         "FROM gold_stockout_predictions p JOIN silver_medicine m USING (medicine_id)\n"
@@ -147,7 +147,7 @@
       "name": "n_trend",
       "displayName": "Weekly stockouts (network)",
       "queryLines": [
-        "SELECT i.week_start, CASE i.facility_id WHEN 'DC_EAST' THEN 'East' WHEN 'DC_SOUTH' THEN 'South' WHEN 'DC_CENTRAL' THEN 'Central' WHEN 'DC_WEST' THEN 'West' WHEN 'DC_NW' THEN 'Northwest' WHEN 'PLANT_NJ' THEN 'Plant (New Jersey)' ELSE i.facility_id END AS warehouse, m.therapeutic_class, m.dosage_form,\n",
+        "SELECT i.week_start, CASE i.facility_id WHEN 'DC_EAST' THEN 'East' WHEN 'DC_SOUTH' THEN 'South' WHEN 'DC_CENTRAL' THEN 'Central' WHEN 'DC_WEST' THEN 'West' WHEN 'DC_NW' THEN 'Northwest' WHEN 'PLANT_NJ' THEN 'Plant (New Jersey)' ELSE i.facility_id END AS warehouse, m.therapeutic_class, initcap(replace(m.dosage_form, '_', ' ')) AS dosage_form,\n",
         "       CASE WHEN m.essential_medicine THEN 'Yes' ELSE 'No' END AS essential,\n",
         "       CAST(i.stockout_flag AS INT) AS stockout, i.unmet_packs, i.demand_packs\n",
         "FROM silver_fg_inventory_weekly i JOIN silver_medicine m USING (medicine_id)\n",
@@ -159,10 +159,10 @@
       "name": "s_suppliers",
       "displayName": "Supplier risk",
       "queryLines": [
-        "SELECT supplier_id, supplier_name, supplier_category, country AS supplier_country, risk_tier, risk_score,\n",
+        "SELECT supplier_id, supplier_name, CASE supplier_category WHEN 'API' THEN 'Active ingredient' WHEN 'excipient' THEN 'Inactive ingredient' WHEN 'packaging' THEN 'Packaging material' ELSE supplier_category END AS supplier_category, country AS supplier_country, risk_tier, risk_score,\n",
         "       on_time_rate, avg_actual_lead_time_days, p90_actual_lead_time_days, lead_time_gap_days, reject_rate,\n",
-        "       price_change_12m_pct / 100 AS price_change_12m, spend_usd, single_source_ingredients,\n",
-        "       COALESCE(active_disruption_type, '') AS active_disruption, risk_drivers,\n",
+        "       price_change_12m_pct AS price_change_12m, spend_usd, single_source_ingredients,\n",
+        "       COALESCE(replace(active_disruption_type, '_', ' '), '') AS active_disruption, risk_drivers,\n",
         "       CASE WHEN risk_tier = 'High' THEN 1 ELSE 0 END AS is_high\n",
         "FROM gold_supplier_risk WHERE receipts > 0\n",
         "ORDER BY risk_score DESC\n"
@@ -172,7 +172,7 @@
       "name": "s_orders",
       "displayName": "Order recommendations",
       "queryLines": [
-        "SELECT p.ingredient_name, p.ingredient_type, CASE p.priority WHEN 1 THEN 'Urgent: order now (will still arrive late)' WHEN 2 THEN 'Order within 2 weeks' WHEN 3 THEN 'Plan an order later' WHEN 4 THEN 'Enough stock' END AS action, p.action AS action_detail,\n",
+        "SELECT p.ingredient_name, CASE p.ingredient_type WHEN 'API' THEN 'Active ingredient' WHEN 'excipient' THEN 'Inactive ingredient' WHEN 'packaging' THEN 'Packaging material' ELSE p.ingredient_type END AS ingredient_type, CASE p.priority WHEN 1 THEN 'Urgent: order now (will still arrive late)' WHEN 2 THEN 'Order within 2 weeks' WHEN 3 THEN 'Plan an order later' WHEN 4 THEN 'Enough stock' END AS action, p.action AS action_detail,\n",
         "       p.priority, p.cover_weeks_now, p.need_date, p.order_by_date, p.recommended_supplier_name,\n",
         "       p.supplier_country, s.risk_tier AS supplier_risk_tier, p.recommended_qty, p.qty_uom, p.unit_price_usd,\n",
         "       p.est_cost_usd, p.impacted_medicines, p.impacted_essential, p.impacted_medicine_names,\n",
@@ -186,7 +186,7 @@
       "name": "s_expiry",
       "displayName": "Expiry risk",
       "queryLines": [
-        "SELECT e.stock_type, e.item_name, COALESCE(i.ingredient_type, 'finished good') AS ingredient_type, e.lot_id,\n",
+        "SELECT CASE e.stock_type WHEN 'raw_material' THEN 'Ingredient' ELSE 'Finished medicine' END AS stock_type, e.item_name, COALESCE(CASE i.ingredient_type WHEN 'API' THEN 'Active ingredient' WHEN 'excipient' THEN 'Inactive ingredient' WHEN 'packaging' THEN 'Packaging material' ELSE i.ingredient_type END, 'Finished medicine') AS ingredient_type, e.lot_id,\n",
         "       CASE e.facility_id WHEN 'DC_EAST' THEN 'East' WHEN 'DC_SOUTH' THEN 'South' WHEN 'DC_CENTRAL' THEN 'Central' WHEN 'DC_WEST' THEN 'West' WHEN 'DC_NW' THEN 'Northwest' WHEN 'PLANT_NJ' THEN 'Plant (New Jersey)' ELSE e.facility_id END AS warehouse, e.limit_date, e.days_to_limit, e.qty, e.qty_at_risk, e.qty_uom, e.value_at_risk_usd\n",
         "FROM gold_expiry_risk e LEFT JOIN silver_ingredient i ON i.ingredient_id = e.item_id\n",
         "WHERE e.qty_at_risk > 0\n",
@@ -208,7 +208,8 @@
               "lines": [
                 "## Medicine 360\n",
                 "\n",
-                "Pick a medicine to see **whether it will run out, why, and what to order to prevent it**. Ingredient stock is the plant's total, shared with other medicines that use the same ingredient."
+                "Pick a medicine to see **whether it will run out, why, and what to order to prevent it**. Ingredient stock is the plant's total, shared with other medicines that use the same ingredient. ",
+                "Color key: **red** = act now, **amber** = watch, **green** = OK."
               ]
             }
           },
@@ -774,6 +775,47 @@
                         "type": "max",
                         "places": 0
                       }
+                    },
+                    "style": {
+                      "type": "basic",
+                      "rules": [
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "0.147"
+                            },
+                            "operator": ">="
+                          },
+                          "backgroundColor": {
+                            "hex": "#FCEBEB"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "0.0735"
+                            },
+                            "operator": ">="
+                          },
+                          "backgroundColor": {
+                            "hex": "#FAEEDA"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "0.0735"
+                            },
+                            "operator": "<"
+                          },
+                          "backgroundColor": {
+                            "hex": "#EAF3DE"
+                          }
+                        }
+                      ]
                     }
                   },
                   {
@@ -791,7 +833,7 @@
                             "operator": "="
                           },
                           "backgroundColor": {
-                            "hex": "#F8D0D0"
+                            "hex": "#FCEBEB"
                           }
                         },
                         {
@@ -803,7 +845,19 @@
                             "operator": "="
                           },
                           "backgroundColor": {
-                            "hex": "#FCE3C4"
+                            "hex": "#FAEEDA"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "Low"
+                            },
+                            "operator": "="
+                          },
+                          "backgroundColor": {
+                            "hex": "#EAF3DE"
                           }
                         }
                       ]
@@ -818,6 +872,47 @@
                         "type": "max",
                         "places": 1
                       }
+                    },
+                    "style": {
+                      "type": "basic",
+                      "rules": [
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "7"
+                            },
+                            "operator": "<"
+                          },
+                          "backgroundColor": {
+                            "hex": "#FCEBEB"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "14"
+                            },
+                            "operator": "<"
+                          },
+                          "backgroundColor": {
+                            "hex": "#FAEEDA"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "14"
+                            },
+                            "operator": ">="
+                          },
+                          "backgroundColor": {
+                            "hex": "#EAF3DE"
+                          }
+                        }
+                      ]
                     }
                   },
                   {
@@ -845,6 +940,47 @@
                         "type": "max",
                         "places": 1
                       }
+                    },
+                    "style": {
+                      "type": "basic",
+                      "rules": [
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "2"
+                            },
+                            "operator": "<"
+                          },
+                          "backgroundColor": {
+                            "hex": "#FCEBEB"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "4"
+                            },
+                            "operator": "<"
+                          },
+                          "backgroundColor": {
+                            "hex": "#FAEEDA"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "4"
+                            },
+                            "operator": ">="
+                          },
+                          "backgroundColor": {
+                            "hex": "#EAF3DE"
+                          }
+                        }
+                      ]
                     }
                   },
                   {
@@ -1020,7 +1156,31 @@
                             "operator": "<"
                           },
                           "backgroundColor": {
-                            "hex": "#F8D0D0"
+                            "hex": "#FCEBEB"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "180"
+                            },
+                            "operator": "<"
+                          },
+                          "backgroundColor": {
+                            "hex": "#FAEEDA"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "180"
+                            },
+                            "operator": ">="
+                          },
+                          "backgroundColor": {
+                            "hex": "#EAF3DE"
                           }
                         }
                       ]
@@ -1134,7 +1294,60 @@
                   },
                   {
                     "fieldName": "ingredient_type",
-                    "displayName": "Type"
+                    "displayName": "Type",
+                    "style": {
+                      "type": "basic",
+                      "rules": [
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "Active ingredient"
+                            },
+                            "operator": "="
+                          },
+                          "backgroundColor": {
+                            "hex": "#EEEDFE"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "Inactive ingredient"
+                            },
+                            "operator": "="
+                          },
+                          "backgroundColor": {
+                            "hex": "#E1F5EE"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "Packaging material"
+                            },
+                            "operator": "="
+                          },
+                          "backgroundColor": {
+                            "hex": "#F1EFE8"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "Finished medicine"
+                            },
+                            "operator": "="
+                          },
+                          "backgroundColor": {
+                            "hex": "#E6F1FB"
+                          }
+                        }
+                      ]
+                    }
                   },
                   {
                     "fieldName": "qty_per_unit",
@@ -1224,7 +1437,7 @@
                             "operator": "<"
                           },
                           "backgroundColor": {
-                            "hex": "#F8D0D0"
+                            "hex": "#FCEBEB"
                           }
                         },
                         {
@@ -1236,7 +1449,19 @@
                             "operator": "<"
                           },
                           "backgroundColor": {
-                            "hex": "#FCE3C4"
+                            "hex": "#FAEEDA"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "4"
+                            },
+                            "operator": ">="
+                          },
+                          "backgroundColor": {
+                            "hex": "#EAF3DE"
                           }
                         }
                       ]
@@ -1261,7 +1486,7 @@
                             "operator": "="
                           },
                           "backgroundColor": {
-                            "hex": "#F8D0D0"
+                            "hex": "#FCEBEB"
                           }
                         },
                         {
@@ -1273,7 +1498,43 @@
                             "operator": "="
                           },
                           "backgroundColor": {
-                            "hex": "#FCE3C4"
+                            "hex": "#FAEEDA"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "Plan an order later"
+                            },
+                            "operator": "="
+                          },
+                          "backgroundColor": {
+                            "hex": "#E6F1FB"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "Enough stock"
+                            },
+                            "operator": "="
+                          },
+                          "backgroundColor": {
+                            "hex": "#EAF3DE"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "Made in-house"
+                            },
+                            "operator": "="
+                          },
+                          "backgroundColor": {
+                            "hex": "#EAF3DE"
                           }
                         }
                       ]
@@ -1406,7 +1667,7 @@
                             "operator": "<"
                           },
                           "backgroundColor": {
-                            "hex": "#F8D0D0"
+                            "hex": "#FCEBEB"
                           }
                         },
                         {
@@ -1418,7 +1679,19 @@
                             "operator": "<"
                           },
                           "backgroundColor": {
-                            "hex": "#FCE3C4"
+                            "hex": "#FAEEDA"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "180"
+                            },
+                            "operator": ">="
+                          },
+                          "backgroundColor": {
+                            "hex": "#EAF3DE"
                           }
                         }
                       ]
@@ -1610,6 +1883,47 @@
                         "type": "max",
                         "places": 0
                       }
+                    },
+                    "style": {
+                      "type": "basic",
+                      "rules": [
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "0.7"
+                            },
+                            "operator": "<"
+                          },
+                          "backgroundColor": {
+                            "hex": "#FCEBEB"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "0.85"
+                            },
+                            "operator": "<"
+                          },
+                          "backgroundColor": {
+                            "hex": "#FAEEDA"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "0.85"
+                            },
+                            "operator": ">="
+                          },
+                          "backgroundColor": {
+                            "hex": "#EAF3DE"
+                          }
+                        }
+                      ]
                     }
                   },
                   {
@@ -1621,6 +1935,47 @@
                         "type": "max",
                         "places": 1
                       }
+                    },
+                    "style": {
+                      "type": "basic",
+                      "rules": [
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "45"
+                            },
+                            "operator": ">="
+                          },
+                          "backgroundColor": {
+                            "hex": "#FCEBEB"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "25"
+                            },
+                            "operator": ">="
+                          },
+                          "backgroundColor": {
+                            "hex": "#FAEEDA"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "25"
+                            },
+                            "operator": "<"
+                          },
+                          "backgroundColor": {
+                            "hex": "#EAF3DE"
+                          }
+                        }
+                      ]
                     }
                   },
                   {
@@ -1638,7 +1993,7 @@
                             "operator": "="
                           },
                           "backgroundColor": {
-                            "hex": "#F8D0D0"
+                            "hex": "#FCEBEB"
                           }
                         },
                         {
@@ -1650,7 +2005,19 @@
                             "operator": "="
                           },
                           "backgroundColor": {
-                            "hex": "#FCE3C4"
+                            "hex": "#FAEEDA"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "Low"
+                            },
+                            "operator": "="
+                          },
+                          "backgroundColor": {
+                            "hex": "#EAF3DE"
                           }
                         }
                       ]
@@ -1761,7 +2128,7 @@
                             "operator": "="
                           },
                           "backgroundColor": {
-                            "hex": "#F8D0D0"
+                            "hex": "#FCEBEB"
                           }
                         },
                         {
@@ -1773,7 +2140,43 @@
                             "operator": "="
                           },
                           "backgroundColor": {
-                            "hex": "#FCE3C4"
+                            "hex": "#FAEEDA"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "Plan an order later"
+                            },
+                            "operator": "="
+                          },
+                          "backgroundColor": {
+                            "hex": "#E6F1FB"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "Enough stock"
+                            },
+                            "operator": "="
+                          },
+                          "backgroundColor": {
+                            "hex": "#EAF3DE"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "Made in-house"
+                            },
+                            "operator": "="
+                          },
+                          "backgroundColor": {
+                            "hex": "#EAF3DE"
                           }
                         }
                       ]
@@ -1864,7 +2267,8 @@
               "lines": [
                 "## Network overview\n",
                 "\n",
-                "Early warning for all 83 medicines across 5 regional warehouses. The model spots 8 in 10 shortages, on average about 3 weeks before they happen."
+                "Early warning for all 83 medicines across 5 regional warehouses. The model spots 8 in 10 shortages, on average about 3 weeks before they happen. ",
+                "Color key: **red** = act now, **amber** = watch, **green** = OK."
               ]
             }
           },
@@ -2620,7 +3024,7 @@
                             "operator": "="
                           },
                           "backgroundColor": {
-                            "hex": "#F8D0D0"
+                            "hex": "#FCEBEB"
                           }
                         },
                         {
@@ -2632,7 +3036,19 @@
                             "operator": "="
                           },
                           "backgroundColor": {
-                            "hex": "#FCE3C4"
+                            "hex": "#FAEEDA"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "Low"
+                            },
+                            "operator": "="
+                          },
+                          "backgroundColor": {
+                            "hex": "#EAF3DE"
                           }
                         }
                       ]
@@ -2647,6 +3063,47 @@
                         "type": "max",
                         "places": 0
                       }
+                    },
+                    "style": {
+                      "type": "basic",
+                      "rules": [
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "0.147"
+                            },
+                            "operator": ">="
+                          },
+                          "backgroundColor": {
+                            "hex": "#FCEBEB"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "0.0735"
+                            },
+                            "operator": ">="
+                          },
+                          "backgroundColor": {
+                            "hex": "#FAEEDA"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "0.0735"
+                            },
+                            "operator": "<"
+                          },
+                          "backgroundColor": {
+                            "hex": "#EAF3DE"
+                          }
+                        }
+                      ]
                     }
                   },
                   {
@@ -2662,6 +3119,47 @@
                         "type": "max",
                         "places": 1
                       }
+                    },
+                    "style": {
+                      "type": "basic",
+                      "rules": [
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "7"
+                            },
+                            "operator": "<"
+                          },
+                          "backgroundColor": {
+                            "hex": "#FCEBEB"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "14"
+                            },
+                            "operator": "<"
+                          },
+                          "backgroundColor": {
+                            "hex": "#FAEEDA"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "14"
+                            },
+                            "operator": ">="
+                          },
+                          "backgroundColor": {
+                            "hex": "#EAF3DE"
+                          }
+                        }
+                      ]
                     }
                   },
                   {
@@ -2676,7 +3174,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "Medicines ranked by stockout risk",
+                "title": "Medicines ranked by chance of running out",
                 "showDescription": true,
                 "description": "Open Medicine 360 and pick a medicine to see its full chain"
               }
@@ -2704,7 +3202,8 @@
               "lines": [
                 "## Suppliers & planning\n",
                 "\n",
-                "Which suppliers put our medicines at risk, and what to order in the next 12 weeks. Delivery times are what suppliers really achieved, not what they promised. Costs exclude freight."
+                "Which suppliers put our medicines at risk, and what to order in the next 12 weeks. Delivery times are what suppliers really achieved, not what they promised. Costs exclude freight. ",
+                "Color key: **red** = act now, **amber** = watch, **green** = OK."
               ]
             }
           },
@@ -2740,14 +3239,14 @@
                 "fields": [
                   {
                     "fieldName": "supplier_category",
-                    "displayName": "Supplier category",
+                    "displayName": "What they supply",
                     "queryName": "f_s_cat_s_suppliers"
                   }
                 ]
               },
               "frame": {
                 "showTitle": true,
-                "title": "Supplier category"
+                "title": "What they supply"
               }
             }
           },
@@ -3411,7 +3910,60 @@
                   },
                   {
                     "fieldName": "ingredient_type",
-                    "displayName": "Type"
+                    "displayName": "Type",
+                    "style": {
+                      "type": "basic",
+                      "rules": [
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "Active ingredient"
+                            },
+                            "operator": "="
+                          },
+                          "backgroundColor": {
+                            "hex": "#EEEDFE"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "Inactive ingredient"
+                            },
+                            "operator": "="
+                          },
+                          "backgroundColor": {
+                            "hex": "#E1F5EE"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "Packaging material"
+                            },
+                            "operator": "="
+                          },
+                          "backgroundColor": {
+                            "hex": "#F1EFE8"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "Finished medicine"
+                            },
+                            "operator": "="
+                          },
+                          "backgroundColor": {
+                            "hex": "#E6F1FB"
+                          }
+                        }
+                      ]
+                    }
                   },
                   {
                     "fieldName": "action",
@@ -3428,7 +3980,7 @@
                             "operator": "="
                           },
                           "backgroundColor": {
-                            "hex": "#F8D0D0"
+                            "hex": "#FCEBEB"
                           }
                         },
                         {
@@ -3440,7 +3992,43 @@
                             "operator": "="
                           },
                           "backgroundColor": {
-                            "hex": "#FCE3C4"
+                            "hex": "#FAEEDA"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "Plan an order later"
+                            },
+                            "operator": "="
+                          },
+                          "backgroundColor": {
+                            "hex": "#E6F1FB"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "Enough stock"
+                            },
+                            "operator": "="
+                          },
+                          "backgroundColor": {
+                            "hex": "#EAF3DE"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "Made in-house"
+                            },
+                            "operator": "="
+                          },
+                          "backgroundColor": {
+                            "hex": "#EAF3DE"
                           }
                         }
                       ]
@@ -3455,6 +4043,47 @@
                         "type": "max",
                         "places": 1
                       }
+                    },
+                    "style": {
+                      "type": "basic",
+                      "rules": [
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "2"
+                            },
+                            "operator": "<"
+                          },
+                          "backgroundColor": {
+                            "hex": "#FCEBEB"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "4"
+                            },
+                            "operator": "<"
+                          },
+                          "backgroundColor": {
+                            "hex": "#FAEEDA"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "4"
+                            },
+                            "operator": ">="
+                          },
+                          "backgroundColor": {
+                            "hex": "#EAF3DE"
+                          }
+                        }
+                      ]
                     }
                   },
                   {
@@ -3488,7 +4117,7 @@
                             "operator": "="
                           },
                           "backgroundColor": {
-                            "hex": "#F8D0D0"
+                            "hex": "#FCEBEB"
                           }
                         },
                         {
@@ -3500,7 +4129,19 @@
                             "operator": "="
                           },
                           "backgroundColor": {
-                            "hex": "#FCE3C4"
+                            "hex": "#FAEEDA"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "Low"
+                            },
+                            "operator": "="
+                          },
+                          "backgroundColor": {
+                            "hex": "#EAF3DE"
                           }
                         }
                       ]
@@ -3635,7 +4276,60 @@
                   },
                   {
                     "fieldName": "supplier_category",
-                    "displayName": "Category"
+                    "displayName": "Supplies",
+                    "style": {
+                      "type": "basic",
+                      "rules": [
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "Active ingredient"
+                            },
+                            "operator": "="
+                          },
+                          "backgroundColor": {
+                            "hex": "#EEEDFE"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "Inactive ingredient"
+                            },
+                            "operator": "="
+                          },
+                          "backgroundColor": {
+                            "hex": "#E1F5EE"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "Packaging material"
+                            },
+                            "operator": "="
+                          },
+                          "backgroundColor": {
+                            "hex": "#F1EFE8"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "Finished medicine"
+                            },
+                            "operator": "="
+                          },
+                          "backgroundColor": {
+                            "hex": "#E6F1FB"
+                          }
+                        }
+                      ]
+                    }
                   },
                   {
                     "fieldName": "supplier_country",
@@ -3650,6 +4344,47 @@
                         "type": "max",
                         "places": 1
                       }
+                    },
+                    "style": {
+                      "type": "basic",
+                      "rules": [
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "45"
+                            },
+                            "operator": ">="
+                          },
+                          "backgroundColor": {
+                            "hex": "#FCEBEB"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "25"
+                            },
+                            "operator": ">="
+                          },
+                          "backgroundColor": {
+                            "hex": "#FAEEDA"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "25"
+                            },
+                            "operator": "<"
+                          },
+                          "backgroundColor": {
+                            "hex": "#EAF3DE"
+                          }
+                        }
+                      ]
                     }
                   },
                   {
@@ -3667,7 +4402,7 @@
                             "operator": "="
                           },
                           "backgroundColor": {
-                            "hex": "#F8D0D0"
+                            "hex": "#FCEBEB"
                           }
                         },
                         {
@@ -3679,7 +4414,19 @@
                             "operator": "="
                           },
                           "backgroundColor": {
-                            "hex": "#FCE3C4"
+                            "hex": "#FAEEDA"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "Low"
+                            },
+                            "operator": "="
+                          },
+                          "backgroundColor": {
+                            "hex": "#EAF3DE"
                           }
                         }
                       ]
@@ -3694,6 +4441,47 @@
                         "type": "max",
                         "places": 0
                       }
+                    },
+                    "style": {
+                      "type": "basic",
+                      "rules": [
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "0.7"
+                            },
+                            "operator": "<"
+                          },
+                          "backgroundColor": {
+                            "hex": "#FCEBEB"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "0.85"
+                            },
+                            "operator": "<"
+                          },
+                          "backgroundColor": {
+                            "hex": "#FAEEDA"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "0.85"
+                            },
+                            "operator": ">="
+                          },
+                          "backgroundColor": {
+                            "hex": "#EAF3DE"
+                          }
+                        }
+                      ]
                     }
                   },
                   {
@@ -3824,7 +4612,60 @@
                 "columns": [
                   {
                     "fieldName": "stock_type",
-                    "displayName": "Stock"
+                    "displayName": "Stock",
+                    "style": {
+                      "type": "basic",
+                      "rules": [
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "Active ingredient"
+                            },
+                            "operator": "="
+                          },
+                          "backgroundColor": {
+                            "hex": "#EEEDFE"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "Inactive ingredient"
+                            },
+                            "operator": "="
+                          },
+                          "backgroundColor": {
+                            "hex": "#E1F5EE"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "Packaging material"
+                            },
+                            "operator": "="
+                          },
+                          "backgroundColor": {
+                            "hex": "#F1EFE8"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "Finished medicine"
+                            },
+                            "operator": "="
+                          },
+                          "backgroundColor": {
+                            "hex": "#E6F1FB"
+                          }
+                        }
+                      ]
+                    }
                   },
                   {
                     "fieldName": "item_name",
@@ -3844,7 +4685,48 @@
                   },
                   {
                     "fieldName": "days_to_limit",
-                    "displayName": "Days left"
+                    "displayName": "Days left",
+                    "style": {
+                      "type": "basic",
+                      "rules": [
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "90"
+                            },
+                            "operator": "<"
+                          },
+                          "backgroundColor": {
+                            "hex": "#FCEBEB"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "180"
+                            },
+                            "operator": "<"
+                          },
+                          "backgroundColor": {
+                            "hex": "#FAEEDA"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "180"
+                            },
+                            "operator": ">="
+                          },
+                          "backgroundColor": {
+                            "hex": "#EAF3DE"
+                          }
+                        }
+                      ]
+                    }
                   },
                   {
                     "fieldName": "qty_at_risk",

@@ -48,12 +48,12 @@ WITH c AS (
 SELECT *,
        CASE WHEN risk_score >= 45 THEN 'High' WHEN risk_score >= 25 THEN 'Medium' ELSE 'Low' END AS risk_tier,
        concat_ws(', ',
-         CASE WHEN c_active > 0 THEN concat('Active ', active_disruption_type) END,
-         CASE WHEN c_late >= 30 THEN concat(CAST(ROUND(100 - c_late) AS INT), '% on-time') END,
-         CASE WHEN c_slower_than_quoted >= 40 THEN concat(CAST(ROUND(lead_time_gap_days) AS INT), ' days slower than quoted') END,
-         CASE WHEN c_rejects >= 50 THEN concat(CAST(ROUND(100 * reject_rate) AS INT), '% lots rejected') END,
-         CASE WHEN c_price >= 50 THEN concat('+', CAST(ROUND(100 * price_change_12m_pct) AS INT), '% price in 12 months') END,
-         CASE WHEN c_concentration >= 66 THEN concat(single_source_ingredients, ' single-source ingredients') END,
+         CASE WHEN c_active > 0 THEN concat('Current problem: ', replace(active_disruption_type, '_', ' ')) END,
+         CASE WHEN c_late >= 30 THEN concat('Only ', CAST(ROUND(100 - c_late) AS INT), '% of deliveries on time') END,
+         CASE WHEN c_slower_than_quoted >= 40 THEN concat('Delivers ', CAST(ROUND(lead_time_gap_days) AS INT), ' days later than promised') END,
+         CASE WHEN c_rejects >= 50 THEN concat(CAST(ROUND(100 * reject_rate) AS INT), '% of deliveries failed quality checks') END,
+         CASE WHEN c_price >= 50 THEN concat('Prices up ', CAST(ROUND(100 * price_change_12m_pct) AS INT), '% in 12 months') END,
+         CASE WHEN c_concentration >= 66 THEN concat('Only supplier for ', single_source_ingredients, ' ingredients') END,
          CASE WHEN c_country >= 45 THEN concat('High-risk country (', country, ')') END
        ) AS risk_drivers
 FROM s

@@ -82,21 +82,23 @@ latest["risk_band"] = np.where(latest.stockout_prob >= HIGH, "High", np.where(la
 
 def reasons(r):
     out = []
+    # Plain business wording: shown as-is on the dashboard. No commas inside a reason (they are joined with ", ").
     if r.api_supplier_disrupted:
-        out.append("API supplier disrupted")
+        out.append("Active-ingredient supplier has a problem")
     elif r.any_component_supplier_disrupted:
-        out.append("Component supplier disrupted")
+        out.append("An ingredient or packaging supplier has a problem")
     if pd.notna(r.rm_min_cover_weeks) and r.rm_min_cover_weeks < 4:
-        out.append(f"Raw material cover {r.rm_min_cover_weeks:.1f} wks ({r.rm_constraining_ingredient})")
+        out.append(f"Only {r.rm_min_cover_weeks:.1f} weeks of {r.rm_constraining_ingredient} left")
     if r.delayed_batches_4w > 0:
-        out.append(f"{int(r.delayed_batches_4w)} batch(es) delayed")
+        n = int(r.delayed_batches_4w)
+        out.append(f"{n} production batch{'es' if n > 1 else ''} delayed")
     if pd.notna(r.days_of_supply) and r.days_of_supply < 14:
-        out.append(f"Only {r.days_of_supply:.0f} days of supply")
+        out.append(f"Only {r.days_of_supply:.0f} days of stock left")
     if pd.notna(r.demand_trend_ratio) and r.demand_trend_ratio > 1.2:
-        out.append("Demand surging")
+        out.append("Demand rising fast")
     if r.single_source_api:
-        out.append("Single-source API")
-    return ", ".join(out) or "Healthy"
+        out.append("Only one supplier for the active ingredient")
+    return ", ".join(out) or "No warning signs"
 
 
 latest["risk_reasons"] = latest.apply(reasons, axis=1)
