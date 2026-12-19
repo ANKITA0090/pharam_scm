@@ -1,7 +1,16 @@
 """SQL for every dataset in the Pharma SCM control tower dashboard (bare table names; catalog/schema come
 from the dashboard's dataset defaults). Imported by build_dashboard.py and test_dashboard_queries.py."""
 
+import re
+
 DEFAULT_MEDICINE = "Oseltamivir 75 mg capsule"
+
+# Business-friendly labels. Queries write WAREHOUSE(col) / ACTION(col); expanded at the bottom of this file.
+WAREHOUSE_NAMES = {"DC_EAST": "East", "DC_SOUTH": "South", "DC_CENTRAL": "Central", "DC_WEST": "West",
+                   "DC_NW": "Northwest", "PLANT_NJ": "Plant (New Jersey)"}
+ACTION_NAMES = {1: "Urgent: order now (will still arrive late)", 2: "Order within 2 weeks",
+                3: "Plan an order later", 4: "Enough stock"}
+URGENT, ORDER_SOON = ACTION_NAMES[1], ACTION_NAMES[2]
 
 DATASETS = {
     # ---------------- Page 1: Medicine 360 ----------------
@@ -18,7 +27,7 @@ JOIN (SELECT rc.medicine_id, COUNT(*) AS components,
       GROUP BY rc.medicine_id) c USING (medicine_id)
 """),
     "m_dc_risk": ("Risk by distribution center", """
-SELECT m.medicine_name, p.facility_id, f.city AS dc_city, p.stockout_prob, p.risk_band, p.days_of_supply,
+SELECT m.medicine_name, WAREHOUSE(p.facility_id) AS warehouse, f.city AS dc_city, p.stockout_prob, p.risk_band, p.days_of_supply,
        p.usable_packs, p.network_cover_weeks, p.rm_min_cover_weeks, p.rm_constraining_ingredient, p.risk_reasons
 FROM gold_stockout_predictions p
 JOIN silver_medicine m USING (medicine_id)
@@ -26,14 +35,14 @@ JOIN silver_facility f USING (facility_id)
 ORDER BY p.stockout_prob DESC
 """),
     "m_trend": ("Weekly demand and stock", """
-SELECT m.medicine_name, i.facility_id, i.week_start, i.demand_packs, i.fulfilled_packs, i.unmet_packs,
+SELECT m.medicine_name, WAREHOUSE(i.facility_id) AS warehouse, i.week_start, i.demand_packs, i.fulfilled_packs, i.unmet_packs,
        i.usable_packs, i.expiring_30d_packs, CAST(i.stockout_flag AS INT) AS stockout
 FROM silver_fg_inventory_weekly i
 JOIN silver_medicine m USING (medicine_id)
 WHERE i.facility_id <> 'PLANT_NJ'
 """),
     "m_fg_lots": ("Finished lots on hand", """
-SELECT m.medicine_name, l.facility_id, l.fg_lot_id, l.manufacture_date, l.expiry_date, l.qty_on_hand,
+SELECT m.medicine_name, WAREHOUSE(l.facility_id) AS warehouse, l.fg_lot_id, l.manufacture_date, l.expiry_date, l.qty_on_hand,
        datediff(l.expiry_date, a.as_of) AS days_to_expiry, l.lot_status
 FROM silver_fg_lot l
 JOIN silver_medicine m USING (medicine_id)
@@ -45,7 +54,7 @@ ORDER BY l.expiry_date
 SELECT m.medicine_name, i.ingredient_name, i.ingredient_type, rc.component_role,
        rc.qty_per_unit, rc.qty_per_unit_uom, rc.qty_per_batch, rc.qty_uom, rc.batch_size_units,
        p.usable_now, p.in_qc_now, p.open_po_qty, p.cover_weeks_now, p.need_date,
-       COALESCE(split(p.action, ' - ')[0], 'In-house') AS action, s.shared_with_medicines
+       COALESCE(ACTION(p.priority), 'Made in-house') AS action, s.shared_with_medicines
 FROM silver_recipe rc
 JOIN silver_medicine m USING (medicine_id)
 JOIN silver_ingredient i USING (ingredient_id)
@@ -83,7 +92,7 @@ LEFT JOIN gold_supplier_ingredient_leadtime lt ON lt.supplier_id = a.supplier_id
 ORDER BY i.ingredient_name, a.is_primary DESC, sp.risk_score DESC
 """),
     "m_orders": ("Recommended orders for this medicine", """
-SELECT m.medicine_name, p.ingredient_name, split(p.action, ' - ')[0] AS action, p.action AS action_detail,
+SELECT m.medicine_name, p.ingredient_name, ACTION(p.priority) AS action, p.action AS action_detail,
        p.need_date, p.order_by_date, p.recommended_supplier_name, p.supplier_country, p.recommended_qty, p.qty_uom,
        p.planning_lead_time_days, p.expected_arrival_if_ordered_now, p.est_cost_usd, p.impacted_medicines
 FROM gold_mrp_plan p
@@ -104,13 +113,13 @@ FROM gold_medicine_risk r
 ORDER BY r.max_stockout_prob DESC
 """),
     "n_dc": ("Medicine x DC risk", """
-SELECT p.facility_id, m.therapeutic_class, m.dosage_form,
+SELECT WAREHOUSE(p.facility_id) AS warehouse, m.therapeutic_class, m.dosage_form,
        CASE WHEN m.essential_medicine THEN 'Yes' ELSE 'No' END AS essential,
        p.risk_band, CASE WHEN p.risk_band = 'High' THEN 1 ELSE 0 END AS is_alert
 FROM gold_stockout_predictions p JOIN silver_medicine m USING (medicine_id)
 """),
     "n_trend": ("Weekly stockouts (network)", """
-SELECT i.week_start, i.facility_id, m.therapeutic_class, m.dosage_form,
+SELECT i.week_start, WAREHOUSE(i.facility_id) AS warehouse, m.therapeutic_class, m.dosage_form,
        CASE WHEN m.essential_medicine THEN 'Yes' ELSE 'No' END AS essential,
        CAST(i.stockout_flag AS INT) AS stockout, i.unmet_packs, i.demand_packs
 FROM silver_fg_inventory_weekly i JOIN silver_medicine m USING (medicine_id)
@@ -128,7 +137,7 @@ FROM gold_supplier_risk WHERE receipts > 0
 ORDER BY risk_score DESC
 """),
     "s_orders": ("Order recommendations", """
-SELECT p.ingredient_name, p.ingredient_type, split(p.action, ' - ')[0] AS action, p.action AS action_detail,
+SELECT p.ingredient_name, p.ingredient_type, ACTION(p.priority) AS action, p.action AS action_detail,
        p.priority, p.cover_weeks_now, p.need_date, p.order_by_date, p.recommended_supplier_name,
        p.supplier_country, s.risk_tier AS supplier_risk_tier, p.recommended_qty, p.qty_uom, p.unit_price_usd,
        p.est_cost_usd, p.impacted_medicines, p.impacted_essential, p.impacted_medicine_names,
@@ -139,9 +148,18 @@ ORDER BY p.priority, p.need_date
 """),
     "s_expiry": ("Expiry risk", """
 SELECT e.stock_type, e.item_name, COALESCE(i.ingredient_type, 'finished good') AS ingredient_type, e.lot_id,
-       e.facility_id, e.limit_date, e.days_to_limit, e.qty, e.qty_at_risk, e.qty_uom, e.value_at_risk_usd
+       WAREHOUSE(e.facility_id) AS warehouse, e.limit_date, e.days_to_limit, e.qty, e.qty_at_risk, e.qty_uom, e.value_at_risk_usd
 FROM gold_expiry_risk e LEFT JOIN silver_ingredient i ON i.ingredient_id = e.item_id
 WHERE e.qty_at_risk > 0
 ORDER BY e.value_at_risk_usd DESC
 """),
 }
+
+
+def _expand(sql):
+    wh = lambda m: "CASE " + m.group(1) + " " + " ".join(f"WHEN '{k}' THEN '{v}'" for k, v in WAREHOUSE_NAMES.items()) + " ELSE " + m.group(1) + " END"
+    ac = lambda m: "CASE " + m.group(1) + " " + " ".join(f"WHEN {k} THEN '{v}'" for k, v in ACTION_NAMES.items()) + " END"
+    return re.sub(r"ACTION\(([\w.]+)\)", ac, re.sub(r"WAREHOUSE\(([\w.]+)\)", wh, sql))
+
+
+DATASETS = {k: (v[0], _expand(v[1])) for k, v in DATASETS.items()}

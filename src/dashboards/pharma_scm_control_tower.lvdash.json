@@ -20,7 +20,7 @@
       "name": "m_dc_risk",
       "displayName": "Risk by distribution center",
       "queryLines": [
-        "SELECT m.medicine_name, p.facility_id, f.city AS dc_city, p.stockout_prob, p.risk_band, p.days_of_supply,\n",
+        "SELECT m.medicine_name, CASE p.facility_id WHEN 'DC_EAST' THEN 'East' WHEN 'DC_SOUTH' THEN 'South' WHEN 'DC_CENTRAL' THEN 'Central' WHEN 'DC_WEST' THEN 'West' WHEN 'DC_NW' THEN 'Northwest' WHEN 'PLANT_NJ' THEN 'Plant (New Jersey)' ELSE p.facility_id END AS warehouse, f.city AS dc_city, p.stockout_prob, p.risk_band, p.days_of_supply,\n",
         "       p.usable_packs, p.network_cover_weeks, p.rm_min_cover_weeks, p.rm_constraining_ingredient, p.risk_reasons\n",
         "FROM gold_stockout_predictions p\n",
         "JOIN silver_medicine m USING (medicine_id)\n",
@@ -32,7 +32,7 @@
       "name": "m_trend",
       "displayName": "Weekly demand and stock",
       "queryLines": [
-        "SELECT m.medicine_name, i.facility_id, i.week_start, i.demand_packs, i.fulfilled_packs, i.unmet_packs,\n",
+        "SELECT m.medicine_name, CASE i.facility_id WHEN 'DC_EAST' THEN 'East' WHEN 'DC_SOUTH' THEN 'South' WHEN 'DC_CENTRAL' THEN 'Central' WHEN 'DC_WEST' THEN 'West' WHEN 'DC_NW' THEN 'Northwest' WHEN 'PLANT_NJ' THEN 'Plant (New Jersey)' ELSE i.facility_id END AS warehouse, i.week_start, i.demand_packs, i.fulfilled_packs, i.unmet_packs,\n",
         "       i.usable_packs, i.expiring_30d_packs, CAST(i.stockout_flag AS INT) AS stockout\n",
         "FROM silver_fg_inventory_weekly i\n",
         "JOIN silver_medicine m USING (medicine_id)\n",
@@ -43,7 +43,7 @@
       "name": "m_fg_lots",
       "displayName": "Finished lots on hand",
       "queryLines": [
-        "SELECT m.medicine_name, l.facility_id, l.fg_lot_id, l.manufacture_date, l.expiry_date, l.qty_on_hand,\n",
+        "SELECT m.medicine_name, CASE l.facility_id WHEN 'DC_EAST' THEN 'East' WHEN 'DC_SOUTH' THEN 'South' WHEN 'DC_CENTRAL' THEN 'Central' WHEN 'DC_WEST' THEN 'West' WHEN 'DC_NW' THEN 'Northwest' WHEN 'PLANT_NJ' THEN 'Plant (New Jersey)' ELSE l.facility_id END AS warehouse, l.fg_lot_id, l.manufacture_date, l.expiry_date, l.qty_on_hand,\n",
         "       datediff(l.expiry_date, a.as_of) AS days_to_expiry, l.lot_status\n",
         "FROM silver_fg_lot l\n",
         "JOIN silver_medicine m USING (medicine_id)\n",
@@ -59,7 +59,7 @@
         "SELECT m.medicine_name, i.ingredient_name, i.ingredient_type, rc.component_role,\n",
         "       rc.qty_per_unit, rc.qty_per_unit_uom, rc.qty_per_batch, rc.qty_uom, rc.batch_size_units,\n",
         "       p.usable_now, p.in_qc_now, p.open_po_qty, p.cover_weeks_now, p.need_date,\n",
-        "       COALESCE(split(p.action, ' - ')[0], 'In-house') AS action, s.shared_with_medicines\n",
+        "       COALESCE(CASE p.priority WHEN 1 THEN 'Urgent: order now (will still arrive late)' WHEN 2 THEN 'Order within 2 weeks' WHEN 3 THEN 'Plan an order later' WHEN 4 THEN 'Enough stock' END, 'Made in-house') AS action, s.shared_with_medicines\n",
         "FROM silver_recipe rc\n",
         "JOIN silver_medicine m USING (medicine_id)\n",
         "JOIN silver_ingredient i USING (ingredient_id)\n",
@@ -109,7 +109,7 @@
       "name": "m_orders",
       "displayName": "Recommended orders for this medicine",
       "queryLines": [
-        "SELECT m.medicine_name, p.ingredient_name, split(p.action, ' - ')[0] AS action, p.action AS action_detail,\n",
+        "SELECT m.medicine_name, p.ingredient_name, CASE p.priority WHEN 1 THEN 'Urgent: order now (will still arrive late)' WHEN 2 THEN 'Order within 2 weeks' WHEN 3 THEN 'Plan an order later' WHEN 4 THEN 'Enough stock' END AS action, p.action AS action_detail,\n",
         "       p.need_date, p.order_by_date, p.recommended_supplier_name, p.supplier_country, p.recommended_qty, p.qty_uom,\n",
         "       p.planning_lead_time_days, p.expected_arrival_if_ordered_now, p.est_cost_usd, p.impacted_medicines\n",
         "FROM gold_mrp_plan p\n",
@@ -137,7 +137,7 @@
       "name": "n_dc",
       "displayName": "Medicine x DC risk",
       "queryLines": [
-        "SELECT p.facility_id, m.therapeutic_class, m.dosage_form,\n",
+        "SELECT CASE p.facility_id WHEN 'DC_EAST' THEN 'East' WHEN 'DC_SOUTH' THEN 'South' WHEN 'DC_CENTRAL' THEN 'Central' WHEN 'DC_WEST' THEN 'West' WHEN 'DC_NW' THEN 'Northwest' WHEN 'PLANT_NJ' THEN 'Plant (New Jersey)' ELSE p.facility_id END AS warehouse, m.therapeutic_class, m.dosage_form,\n",
         "       CASE WHEN m.essential_medicine THEN 'Yes' ELSE 'No' END AS essential,\n",
         "       p.risk_band, CASE WHEN p.risk_band = 'High' THEN 1 ELSE 0 END AS is_alert\n",
         "FROM gold_stockout_predictions p JOIN silver_medicine m USING (medicine_id)\n"
@@ -147,7 +147,7 @@
       "name": "n_trend",
       "displayName": "Weekly stockouts (network)",
       "queryLines": [
-        "SELECT i.week_start, i.facility_id, m.therapeutic_class, m.dosage_form,\n",
+        "SELECT i.week_start, CASE i.facility_id WHEN 'DC_EAST' THEN 'East' WHEN 'DC_SOUTH' THEN 'South' WHEN 'DC_CENTRAL' THEN 'Central' WHEN 'DC_WEST' THEN 'West' WHEN 'DC_NW' THEN 'Northwest' WHEN 'PLANT_NJ' THEN 'Plant (New Jersey)' ELSE i.facility_id END AS warehouse, m.therapeutic_class, m.dosage_form,\n",
         "       CASE WHEN m.essential_medicine THEN 'Yes' ELSE 'No' END AS essential,\n",
         "       CAST(i.stockout_flag AS INT) AS stockout, i.unmet_packs, i.demand_packs\n",
         "FROM silver_fg_inventory_weekly i JOIN silver_medicine m USING (medicine_id)\n",
@@ -172,7 +172,7 @@
       "name": "s_orders",
       "displayName": "Order recommendations",
       "queryLines": [
-        "SELECT p.ingredient_name, p.ingredient_type, split(p.action, ' - ')[0] AS action, p.action AS action_detail,\n",
+        "SELECT p.ingredient_name, p.ingredient_type, CASE p.priority WHEN 1 THEN 'Urgent: order now (will still arrive late)' WHEN 2 THEN 'Order within 2 weeks' WHEN 3 THEN 'Plan an order later' WHEN 4 THEN 'Enough stock' END AS action, p.action AS action_detail,\n",
         "       p.priority, p.cover_weeks_now, p.need_date, p.order_by_date, p.recommended_supplier_name,\n",
         "       p.supplier_country, s.risk_tier AS supplier_risk_tier, p.recommended_qty, p.qty_uom, p.unit_price_usd,\n",
         "       p.est_cost_usd, p.impacted_medicines, p.impacted_essential, p.impacted_medicine_names,\n",
@@ -187,7 +187,7 @@
       "displayName": "Expiry risk",
       "queryLines": [
         "SELECT e.stock_type, e.item_name, COALESCE(i.ingredient_type, 'finished good') AS ingredient_type, e.lot_id,\n",
-        "       e.facility_id, e.limit_date, e.days_to_limit, e.qty, e.qty_at_risk, e.qty_uom, e.value_at_risk_usd\n",
+        "       CASE e.facility_id WHEN 'DC_EAST' THEN 'East' WHEN 'DC_SOUTH' THEN 'South' WHEN 'DC_CENTRAL' THEN 'Central' WHEN 'DC_WEST' THEN 'West' WHEN 'DC_NW' THEN 'Northwest' WHEN 'PLANT_NJ' THEN 'Plant (New Jersey)' ELSE e.facility_id END AS warehouse, e.limit_date, e.days_to_limit, e.qty, e.qty_at_risk, e.qty_uom, e.value_at_risk_usd\n",
         "FROM gold_expiry_risk e LEFT JOIN silver_ingredient i ON i.ingredient_id = e.item_id\n",
         "WHERE e.qty_at_risk > 0\n",
         "ORDER BY e.value_at_risk_usd DESC\n"
@@ -208,7 +208,7 @@
               "lines": [
                 "## Medicine 360\n",
                 "\n",
-                "One medicine end to end: **will it run out \u2192 why \u2192 what is it made of \u2192 do we have the materials \u2192 who supplies them \u2192 what should we order**. Raw-material quantities are plant totals, shared with other medicines that use the same ingredient."
+                "Pick a medicine to see **whether it will run out, why, and what to order to prevent it**. Ingredient stock is the plant's total, shared with other medicines that use the same ingredient."
               ]
             }
           },
@@ -410,8 +410,8 @@
                   "datasetName": "m_dc_risk",
                   "fields": [
                     {
-                      "name": "facility_id",
-                      "expression": "`facility_id`"
+                      "name": "warehouse",
+                      "expression": "`warehouse`"
                     }
                   ],
                   "disaggregated": false
@@ -423,8 +423,8 @@
                   "datasetName": "m_trend",
                   "fields": [
                     {
-                      "name": "facility_id",
-                      "expression": "`facility_id`"
+                      "name": "warehouse",
+                      "expression": "`warehouse`"
                     }
                   ],
                   "disaggregated": false
@@ -436,8 +436,8 @@
                   "datasetName": "m_fg_lots",
                   "fields": [
                     {
-                      "name": "facility_id",
-                      "expression": "`facility_id`"
+                      "name": "warehouse",
+                      "expression": "`warehouse`"
                     }
                   ],
                   "disaggregated": false
@@ -450,25 +450,25 @@
               "encodings": {
                 "fields": [
                   {
-                    "fieldName": "facility_id",
-                    "displayName": "Distribution center",
+                    "fieldName": "warehouse",
+                    "displayName": "Regional warehouse",
                     "queryName": "f_m_dc_m_dc_risk"
                   },
                   {
-                    "fieldName": "facility_id",
-                    "displayName": "Distribution center",
+                    "fieldName": "warehouse",
+                    "displayName": "Regional warehouse",
                     "queryName": "f_m_dc_m_trend"
                   },
                   {
-                    "fieldName": "facility_id",
-                    "displayName": "Distribution center",
+                    "fieldName": "warehouse",
+                    "displayName": "Regional warehouse",
                     "queryName": "f_m_dc_m_fg_lots"
                   }
                 ]
               },
               "frame": {
                 "showTitle": true,
-                "title": "Distribution center"
+                "title": "Regional warehouse"
               }
             }
           },
@@ -546,7 +546,7 @@
               "encodings": {
                 "value": {
                   "fieldName": "max(max_stockout_prob)",
-                  "displayName": "Stockout risk (next 4 weeks)",
+                  "displayName": "Chance of running out (next 4 weeks)",
                   "format": {
                     "type": "number-percent",
                     "decimalPlaces": {
@@ -558,9 +558,9 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "Stockout risk (next 4 weeks)",
+                "title": "Chance of running out (next 4 weeks)",
                 "showDescription": true,
-                "description": "Highest probability across DCs; High at or above 15%"
+                "description": "Worst warehouse. Marked High from 15%, the level that catches 8 in 10 shortages"
               }
             }
           },
@@ -595,13 +595,13 @@
               "encodings": {
                 "value": {
                   "fieldName": "max(dcs_high_risk)",
-                  "displayName": "DCs at high risk",
+                  "displayName": "Warehouses at high risk",
                   "formatTemplate": "{{ @formatted }} of 5"
                 }
               },
               "frame": {
                 "showTitle": true,
-                "title": "DCs at high risk"
+                "title": "Warehouses at high risk"
               }
             }
           },
@@ -636,7 +636,7 @@
               "encodings": {
                 "value": {
                   "fieldName": "min(min_days_of_supply)",
-                  "displayName": "Lowest days of supply",
+                  "displayName": "Fewest days of stock left",
                   "format": {
                     "type": "number-plain",
                     "decimalPlaces": {
@@ -649,7 +649,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "Lowest days of supply"
+                "title": "Fewest days of stock left"
               }
             }
           },
@@ -684,14 +684,14 @@
               "encodings": {
                 "value": {
                   "fieldName": "max(components_short)",
-                  "displayName": "Components running short"
+                  "displayName": "Ingredients running short"
                 }
               },
               "frame": {
                 "showTitle": true,
-                "title": "Components running short",
+                "title": "Ingredients running short",
                 "showDescription": true,
-                "description": "Ingredients that must be expedited or ordered within 2 weeks"
+                "description": "Need an urgent order or an order within 2 weeks"
               }
             }
           },
@@ -712,8 +712,8 @@
                   "datasetName": "m_dc_risk",
                   "fields": [
                     {
-                      "name": "facility_id",
-                      "expression": "`facility_id`"
+                      "name": "warehouse",
+                      "expression": "`warehouse`"
                     },
                     {
                       "name": "dc_city",
@@ -758,8 +758,8 @@
               "encodings": {
                 "columns": [
                   {
-                    "fieldName": "facility_id",
-                    "displayName": "DC"
+                    "fieldName": "warehouse",
+                    "displayName": "Warehouse"
                   },
                   {
                     "fieldName": "dc_city",
@@ -767,7 +767,7 @@
                   },
                   {
                     "fieldName": "stockout_prob",
-                    "displayName": "Stockout risk",
+                    "displayName": "Chance of running out",
                     "format": {
                       "type": "number-percent",
                       "decimalPlaces": {
@@ -778,7 +778,7 @@
                   },
                   {
                     "fieldName": "risk_band",
-                    "displayName": "Band",
+                    "displayName": "Risk level",
                     "style": {
                       "type": "basic",
                       "rules": [
@@ -811,7 +811,7 @@
                   },
                   {
                     "fieldName": "days_of_supply",
-                    "displayName": "Days of supply",
+                    "displayName": "Days of stock left",
                     "format": {
                       "type": "number",
                       "decimalPlaces": {
@@ -834,11 +834,11 @@
                   },
                   {
                     "fieldName": "rm_constraining_ingredient",
-                    "displayName": "Tightest raw material"
+                    "displayName": "Scarcest ingredient"
                   },
                   {
                     "fieldName": "rm_min_cover_weeks",
-                    "displayName": "Its cover (weeks)",
+                    "displayName": "Weeks of it left",
                     "format": {
                       "type": "number",
                       "decimalPlaces": {
@@ -855,7 +855,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "Will it run out? Risk by distribution center"
+                "title": "Will it run out? By warehouse"
               }
             }
           },
@@ -914,24 +914,24 @@
                   "fields": [
                     {
                       "fieldName": "sum(demand_packs)",
-                      "displayName": "Demand (packs)"
+                      "displayName": "Ordered (packs)"
                     },
                     {
                       "fieldName": "sum(fulfilled_packs)",
-                      "displayName": "Fulfilled (packs)"
+                      "displayName": "Delivered (packs)"
                     },
                     {
                       "fieldName": "sum(usable_packs)",
-                      "displayName": "Usable stock (packs)"
+                      "displayName": "Stock available (packs)"
                     }
                   ]
                 }
               },
               "frame": {
                 "showTitle": true,
-                "title": "Demand vs stock at DCs (weekly)",
+                "title": "Ordered vs delivered vs stock (weekly, all warehouses)",
                 "showDescription": true,
-                "description": "A gap between demand and fulfilled = patients not served"
+                "description": "Where deliveries fall below orders, patients went without"
               }
             }
           },
@@ -952,8 +952,8 @@
                   "datasetName": "m_fg_lots",
                   "fields": [
                     {
-                      "name": "facility_id",
-                      "expression": "`facility_id`"
+                      "name": "warehouse",
+                      "expression": "`warehouse`"
                     },
                     {
                       "name": "fg_lot_id",
@@ -982,12 +982,12 @@
               "encodings": {
                 "columns": [
                   {
-                    "fieldName": "facility_id",
-                    "displayName": "DC"
+                    "fieldName": "warehouse",
+                    "displayName": "Warehouse"
                   },
                   {
                     "fieldName": "fg_lot_id",
-                    "displayName": "Lot"
+                    "displayName": "Batch"
                   },
                   {
                     "fieldName": "qty_on_hand",
@@ -1003,7 +1003,7 @@
                   },
                   {
                     "fieldName": "expiry_date",
-                    "displayName": "Expiry"
+                    "displayName": "Use-by date"
                   },
                   {
                     "fieldName": "days_to_expiry",
@@ -1030,7 +1030,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "Finished lots on hand"
+                "title": "Finished stock by batch"
               }
             }
           },
@@ -1138,7 +1138,7 @@
                   },
                   {
                     "fieldName": "qty_per_unit",
-                    "displayName": "Per unit",
+                    "displayName": "Per capsule / tablet / dose",
                     "format": {
                       "type": "number",
                       "decimalPlaces": {
@@ -1168,7 +1168,7 @@
                   },
                   {
                     "fieldName": "usable_now",
-                    "displayName": "Usable stock",
+                    "displayName": "Ready to use",
                     "format": {
                       "type": "number",
                       "abbreviation": "compact",
@@ -1180,7 +1180,7 @@
                   },
                   {
                     "fieldName": "in_qc_now",
-                    "displayName": "In QC",
+                    "displayName": "Being quality-tested",
                     "format": {
                       "type": "number",
                       "abbreviation": "compact",
@@ -1204,7 +1204,7 @@
                   },
                   {
                     "fieldName": "cover_weeks_now",
-                    "displayName": "Cover (weeks)",
+                    "displayName": "Weeks of stock left",
                     "format": {
                       "type": "number",
                       "decimalPlaces": {
@@ -1244,7 +1244,7 @@
                   },
                   {
                     "fieldName": "need_date",
-                    "displayName": "Runs short"
+                    "displayName": "Runs out on"
                   },
                   {
                     "fieldName": "action",
@@ -1256,7 +1256,7 @@
                           "condition": {
                             "operand": {
                               "type": "data-value",
-                              "value": "EXPEDITE"
+                              "value": "Urgent: order now (will still arrive late)"
                             },
                             "operator": "="
                           },
@@ -1281,15 +1281,15 @@
                   },
                   {
                     "fieldName": "shared_with_medicines",
-                    "displayName": "Shared with (medicines)"
+                    "displayName": "Also used by (medicines)"
                   }
                 ]
               },
               "frame": {
                 "showTitle": true,
-                "title": "Recipe and component cover",
+                "title": "What goes into it, and how long the ingredients will last",
                 "showDescription": true,
-                "description": "Batch quantities include scrap and overage. Stock, QC and on-order quantities are plant totals"
+                "description": "Batch amounts include normal production losses. Stock figures are plant totals"
               }
             }
           },
@@ -1369,7 +1369,7 @@
                   },
                   {
                     "fieldName": "rm_lot_id",
-                    "displayName": "Lot"
+                    "displayName": "Batch"
                   },
                   {
                     "fieldName": "supplier_name",
@@ -1381,15 +1381,15 @@
                   },
                   {
                     "fieldName": "release_date",
-                    "displayName": "QC release"
+                    "displayName": "Approved for use"
                   },
                   {
                     "fieldName": "dating_type",
-                    "displayName": "Dating"
+                    "displayName": "Date type"
                   },
                   {
                     "fieldName": "limit_date",
-                    "displayName": "Retest / expiry"
+                    "displayName": "Use-by date"
                   },
                   {
                     "fieldName": "days_to_limit",
@@ -1426,7 +1426,7 @@
                   },
                   {
                     "fieldName": "qty_remaining",
-                    "displayName": "Qty left",
+                    "displayName": "Quantity left",
                     "format": {
                       "type": "number",
                       "abbreviation": "compact",
@@ -1448,7 +1448,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "Raw-material lots (released and in QC)"
+                "title": "Ingredient stock by batch (approved, or still being tested)"
               }
             }
           },
@@ -1584,15 +1584,15 @@
                   },
                   {
                     "fieldName": "transport_mode",
-                    "displayName": "Mode"
+                    "displayName": "Shipped by"
                   },
                   {
                     "fieldName": "quoted_lead_time_days",
-                    "displayName": "Quoted lead time (d)"
+                    "displayName": "Promised delivery (days)"
                   },
                   {
                     "fieldName": "p90_actual_lead_time_days",
-                    "displayName": "Actual P90 (d)",
+                    "displayName": "Realistic delivery (days)",
                     "format": {
                       "type": "number",
                       "decimalPlaces": {
@@ -1603,7 +1603,7 @@
                   },
                   {
                     "fieldName": "on_time_rate",
-                    "displayName": "On time",
+                    "displayName": "On-time deliveries",
                     "format": {
                       "type": "number-percent",
                       "decimalPlaces": {
@@ -1625,7 +1625,7 @@
                   },
                   {
                     "fieldName": "risk_tier",
-                    "displayName": "Tier",
+                    "displayName": "Risk level",
                     "style": {
                       "type": "basic",
                       "rules": [
@@ -1658,11 +1658,11 @@
                   },
                   {
                     "fieldName": "active_disruption",
-                    "displayName": "Active disruption"
+                    "displayName": "Current problem"
                   },
                   {
                     "fieldName": "risk_drivers",
-                    "displayName": "Risk drivers"
+                    "displayName": "Why risky"
                   }
                 ]
               },
@@ -1756,7 +1756,7 @@
                           "condition": {
                             "operand": {
                               "type": "data-value",
-                              "value": "EXPEDITE"
+                              "value": "Urgent: order now (will still arrive late)"
                             },
                             "operator": "="
                           },
@@ -1781,7 +1781,7 @@
                   },
                   {
                     "fieldName": "need_date",
-                    "displayName": "Need by"
+                    "displayName": "Needed by"
                   },
                   {
                     "fieldName": "order_by_date",
@@ -1797,7 +1797,7 @@
                   },
                   {
                     "fieldName": "recommended_qty",
-                    "displayName": "Qty",
+                    "displayName": "Quantity",
                     "format": {
                       "type": "number",
                       "abbreviation": "compact",
@@ -1838,7 +1838,7 @@
                 "showTitle": true,
                 "title": "Recommended orders",
                 "showDescription": true,
-                "description": "Based on the supplier's P90 actual lead time, not the quoted one. No freight"
+                "description": "Timing uses how long this supplier really takes (9 in 10 orders arrive within it), not what they promise. Cost excludes freight"
               }
             }
           },
@@ -1864,7 +1864,7 @@
               "lines": [
                 "## Network overview\n",
                 "\n",
-                "Stockout early warning for all 83 medicines across 5 distribution centers, from the validated model (catches 80% of stockouts, about 3 weeks ahead)."
+                "Early warning for all 83 medicines across 5 regional warehouses. The model spots 8 in 10 shortages, on average about 3 weeks before they happen."
               ]
             }
           },
@@ -1885,8 +1885,8 @@
                   "datasetName": "n_dc",
                   "fields": [
                     {
-                      "name": "facility_id",
-                      "expression": "`facility_id`"
+                      "name": "warehouse",
+                      "expression": "`warehouse`"
                     }
                   ],
                   "disaggregated": false
@@ -1898,8 +1898,8 @@
                   "datasetName": "n_trend",
                   "fields": [
                     {
-                      "name": "facility_id",
-                      "expression": "`facility_id`"
+                      "name": "warehouse",
+                      "expression": "`warehouse`"
                     }
                   ],
                   "disaggregated": false
@@ -1912,20 +1912,20 @@
               "encodings": {
                 "fields": [
                   {
-                    "fieldName": "facility_id",
-                    "displayName": "Distribution center",
+                    "fieldName": "warehouse",
+                    "displayName": "Regional warehouse",
                     "queryName": "f_n_dc_n_dc"
                   },
                   {
-                    "fieldName": "facility_id",
-                    "displayName": "Distribution center",
+                    "fieldName": "warehouse",
+                    "displayName": "Regional warehouse",
                     "queryName": "f_n_dc_n_trend"
                   }
                 ]
               },
               "frame": {
                 "showTitle": true,
-                "title": "Distribution center"
+                "title": "Regional warehouse"
               }
             }
           },
@@ -2198,14 +2198,14 @@
                 "fields": [
                   {
                     "fieldName": "risk_band",
-                    "displayName": "Risk band",
+                    "displayName": "Risk level",
                     "queryName": "f_n_band_n_medicines"
                   }
                 ]
               },
               "frame": {
                 "showTitle": true,
-                "title": "Risk band"
+                "title": "Risk level"
               }
             }
           },
@@ -2320,14 +2320,14 @@
               "encodings": {
                 "value": {
                   "fieldName": "sum(is_alert)",
-                  "displayName": "Medicine \u00d7 DC alerts"
+                  "displayName": "Warehouse warnings this week"
                 }
               },
               "frame": {
                 "showTitle": true,
-                "title": "Medicine \u00d7 DC alerts",
+                "title": "Warehouse warnings this week",
                 "showDescription": true,
-                "description": "High-risk medicine\u2013DC pairs this week"
+                "description": "A medicine at high risk in one warehouse counts as one warning"
               }
             }
           },
@@ -2362,7 +2362,7 @@
               "encodings": {
                 "value": {
                   "fieldName": "sum(unmet_packs)",
-                  "displayName": "Packs not supplied (52 weeks)",
+                  "displayName": "Packs patients did not receive (last 12 months)",
                   "format": {
                     "type": "number",
                     "abbreviation": "compact",
@@ -2375,7 +2375,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "Packs not supplied (52 weeks)"
+                "title": "Packs patients did not receive (last 12 months)"
               }
             }
           },
@@ -2396,8 +2396,8 @@
                   "datasetName": "n_dc",
                   "fields": [
                     {
-                      "name": "facility_id",
-                      "expression": "`facility_id`"
+                      "name": "warehouse",
+                      "expression": "`warehouse`"
                     },
                     {
                       "name": "risk_band",
@@ -2417,11 +2417,11 @@
               "widgetType": "bar",
               "encodings": {
                 "x": {
-                  "fieldName": "facility_id",
+                  "fieldName": "warehouse",
                   "scale": {
                     "type": "categorical"
                   },
-                  "displayName": "DC"
+                  "displayName": "Warehouse"
                 },
                 "y": {
                   "fieldName": "count(*)",
@@ -2449,12 +2449,12 @@
                       }
                     ]
                   },
-                  "displayName": "Risk band"
+                  "displayName": "Risk level"
                 }
               },
               "frame": {
                 "showTitle": true,
-                "title": "Medicines by risk band at each DC"
+                "title": "Medicines by risk level in each warehouse"
               }
             }
           },
@@ -2483,8 +2483,8 @@
                       "expression": "SUM(`stockout`)"
                     },
                     {
-                      "name": "facility_id",
-                      "expression": "`facility_id`"
+                      "name": "warehouse",
+                      "expression": "`warehouse`"
                     }
                   ],
                   "disaggregated": false
@@ -2510,11 +2510,11 @@
                   "displayName": "Medicines out of stock"
                 },
                 "color": {
-                  "fieldName": "facility_id",
+                  "fieldName": "warehouse",
                   "scale": {
                     "type": "categorical"
                   },
-                  "displayName": "DC"
+                  "displayName": "Warehouse"
                 }
               },
               "frame": {
@@ -2607,7 +2607,7 @@
                   },
                   {
                     "fieldName": "risk_band",
-                    "displayName": "Band",
+                    "displayName": "Risk level",
                     "style": {
                       "type": "basic",
                       "rules": [
@@ -2640,7 +2640,7 @@
                   },
                   {
                     "fieldName": "max_stockout_prob",
-                    "displayName": "Stockout risk",
+                    "displayName": "Chance of running out",
                     "format": {
                       "type": "number-percent",
                       "decimalPlaces": {
@@ -2651,11 +2651,11 @@
                   },
                   {
                     "fieldName": "dcs_high_risk",
-                    "displayName": "DCs at risk"
+                    "displayName": "Warehouses at risk"
                   },
                   {
                     "fieldName": "min_days_of_supply",
-                    "displayName": "Lowest days of supply",
+                    "displayName": "Fewest days of stock left",
                     "format": {
                       "type": "number",
                       "decimalPlaces": {
@@ -2666,7 +2666,7 @@
                   },
                   {
                     "fieldName": "rm_constraining_ingredient",
-                    "displayName": "Tightest raw material"
+                    "displayName": "Scarcest ingredient"
                   },
                   {
                     "fieldName": "top_reasons",
@@ -2704,7 +2704,7 @@
               "lines": [
                 "## Suppliers & planning\n",
                 "\n",
-                "Which suppliers put supply at risk, and what to order in the next 12 weeks. Lead times use what suppliers actually delivered (P90), not what they quoted. Costs are goods only, no freight."
+                "Which suppliers put our medicines at risk, and what to order in the next 12 weeks. Delivery times are what suppliers really achieved, not what they promised. Costs exclude freight."
               ]
             }
           },
@@ -2857,19 +2857,19 @@
                 "fields": [
                   {
                     "fieldName": "risk_tier",
-                    "displayName": "Supplier risk tier",
+                    "displayName": "Supplier risk level",
                     "queryName": "f_s_tier_sup"
                   },
                   {
                     "fieldName": "supplier_risk_tier",
-                    "displayName": "Supplier risk tier",
+                    "displayName": "Supplier risk level",
                     "queryName": "f_s_tier_ord"
                   }
                 ]
               },
               "frame": {
                 "showTitle": true,
-                "title": "Supplier risk tier"
+                "title": "Supplier risk level"
               }
             }
           },
@@ -2920,7 +2920,7 @@
                     "dataType": "STRING",
                     "values": [
                       {
-                        "value": "EXPEDITE"
+                        "value": "Urgent: order now (will still arrive late)"
                       },
                       {
                         "value": "Order within 2 weeks"
@@ -3023,14 +3023,14 @@
               "encodings": {
                 "value": {
                   "fieldName": "sum(is_expedite)",
-                  "displayName": "Ingredients to expedite"
+                  "displayName": "Urgent orders"
                 }
               },
               "frame": {
                 "showTitle": true,
-                "title": "Ingredients to expedite",
+                "title": "Urgent orders",
                 "showDescription": true,
-                "description": "Even ordered today, they arrive after the need date"
+                "description": "Even if ordered today, these arrive after stock runs out"
               }
             }
           },
@@ -3154,7 +3154,7 @@
               "encodings": {
                 "value": {
                   "fieldName": "sum(value_at_risk_usd)",
-                  "displayName": "Stock value at risk of expiry",
+                  "displayName": "Stock value that will expire unused",
                   "format": {
                     "type": "number-currency",
                     "currencyCode": "USD",
@@ -3168,7 +3168,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "Stock value at risk of expiry"
+                "title": "Stock value that will expire unused"
               }
             }
           },
@@ -3242,12 +3242,12 @@
                       }
                     ]
                   },
-                  "displayName": "Risk tier"
+                  "displayName": "Risk level"
                 }
               },
               "frame": {
                 "showTitle": true,
-                "title": "Where suppliers are, by risk tier"
+                "title": "Where suppliers are, by risk level"
               }
             }
           },
@@ -3303,20 +3303,20 @@
                   "fields": [
                     {
                       "fieldName": "avg(avg_actual_lead_time_days)",
-                      "displayName": "Average actual lead time (days)"
+                      "displayName": "Typical delivery (days)"
                     },
                     {
                       "fieldName": "avg(p90_actual_lead_time_days)",
-                      "displayName": "P90 actual lead time (days)"
+                      "displayName": "Realistic worst case (days)"
                     }
                   ]
                 }
               },
               "frame": {
                 "showTitle": true,
-                "title": "Lead time by supplier category",
+                "title": "How long suppliers take to deliver",
                 "showDescription": true,
-                "description": "Order to QC release. Plan on P90: 9 in 10 deliveries arrive within it"
+                "description": "From placing the order to approval for use. 9 in 10 deliveries arrive within the worst-case figure"
               },
               "mark": {
                 "layout": "group"
@@ -3423,7 +3423,7 @@
                           "condition": {
                             "operand": {
                               "type": "data-value",
-                              "value": "EXPEDITE"
+                              "value": "Urgent: order now (will still arrive late)"
                             },
                             "operator": "="
                           },
@@ -3448,7 +3448,7 @@
                   },
                   {
                     "fieldName": "cover_weeks_now",
-                    "displayName": "Cover (weeks)",
+                    "displayName": "Weeks of stock left",
                     "format": {
                       "type": "number",
                       "decimalPlaces": {
@@ -3459,7 +3459,7 @@
                   },
                   {
                     "fieldName": "need_date",
-                    "displayName": "Need by"
+                    "displayName": "Needed by"
                   },
                   {
                     "fieldName": "order_by_date",
@@ -3508,7 +3508,7 @@
                   },
                   {
                     "fieldName": "recommended_qty",
-                    "displayName": "Qty",
+                    "displayName": "Quantity",
                     "format": {
                       "type": "number",
                       "abbreviation": "compact",
@@ -3654,7 +3654,7 @@
                   },
                   {
                     "fieldName": "risk_tier",
-                    "displayName": "Tier",
+                    "displayName": "Risk level",
                     "style": {
                       "type": "basic",
                       "rules": [
@@ -3687,7 +3687,7 @@
                   },
                   {
                     "fieldName": "on_time_rate",
-                    "displayName": "On time",
+                    "displayName": "On-time deliveries",
                     "format": {
                       "type": "number-percent",
                       "decimalPlaces": {
@@ -3698,7 +3698,7 @@
                   },
                   {
                     "fieldName": "p90_actual_lead_time_days",
-                    "displayName": "P90 lead time (d)",
+                    "displayName": "Realistic delivery (days)",
                     "format": {
                       "type": "number",
                       "decimalPlaces": {
@@ -3709,7 +3709,7 @@
                   },
                   {
                     "fieldName": "lead_time_gap_days",
-                    "displayName": "Slower than quoted (d)",
+                    "displayName": "Days later than promised",
                     "format": {
                       "type": "number",
                       "decimalPlaces": {
@@ -3720,7 +3720,7 @@
                   },
                   {
                     "fieldName": "reject_rate",
-                    "displayName": "Rejected",
+                    "displayName": "Deliveries rejected",
                     "format": {
                       "type": "number-percent",
                       "decimalPlaces": {
@@ -3731,7 +3731,7 @@
                   },
                   {
                     "fieldName": "price_change_12m",
-                    "displayName": "Price change 12m",
+                    "displayName": "Price change (12 months)",
                     "format": {
                       "type": "number-percent",
                       "decimalPlaces": {
@@ -3742,15 +3742,15 @@
                   },
                   {
                     "fieldName": "single_source_ingredients",
-                    "displayName": "Single-source items"
+                    "displayName": "Ingredients only they supply"
                   },
                   {
                     "fieldName": "active_disruption",
-                    "displayName": "Active disruption"
+                    "displayName": "Current problem"
                   },
                   {
                     "fieldName": "risk_drivers",
-                    "displayName": "Drivers"
+                    "displayName": "Why risky"
                   }
                 ]
               },
@@ -3789,8 +3789,8 @@
                       "expression": "`lot_id`"
                     },
                     {
-                      "name": "facility_id",
-                      "expression": "`facility_id`"
+                      "name": "warehouse",
+                      "expression": "`warehouse`"
                     },
                     {
                       "name": "limit_date",
@@ -3832,15 +3832,15 @@
                   },
                   {
                     "fieldName": "lot_id",
-                    "displayName": "Lot"
+                    "displayName": "Batch"
                   },
                   {
-                    "fieldName": "facility_id",
+                    "fieldName": "warehouse",
                     "displayName": "Location"
                   },
                   {
                     "fieldName": "limit_date",
-                    "displayName": "Expiry / retest"
+                    "displayName": "Use-by date"
                   },
                   {
                     "fieldName": "days_to_limit",
@@ -3848,7 +3848,7 @@
                   },
                   {
                     "fieldName": "qty_at_risk",
-                    "displayName": "Qty at risk",
+                    "displayName": "Quantity that will expire",
                     "format": {
                       "type": "number",
                       "abbreviation": "compact",
@@ -3879,7 +3879,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "Lots that will expire before they are used"
+                "title": "Stock that will expire before it is used"
               }
             }
           },
