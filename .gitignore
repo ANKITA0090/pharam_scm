@@ -1,0 +1,8 @@
+.databricks/
+data/raw/
+__pycache__/
+*.pyc
+.venv/
+.env
+.DS_Store
+.claude/settings.local.json

@@ -1,0 +1,61 @@
+# One serverless job that runs the whole flow end to end.
+# No cluster is defined, so notebook tasks run on serverless compute.
+resources:
+  jobs:
+    pharma_scm_pipeline:
+      name: pharma_scm_pipeline
+      description: Supply chain disruption prediction (healthcare) - ingest, generate, transform, score, simulate
+      max_concurrent_runs: 1
+      queue:
+        enabled: true
+      parameters:
+        - name: catalog
+          default: ${var.catalog}
+        - name: schema
+          default: ${var.schema}
+      tasks:
+        - task_key: ingest_openfda
+          notebook_task:
+            notebook_path: ../src/01_ingest_openfda.py
+
+        - task_key: generate_synthetic
+          notebook_task:
+            notebook_path: ../src/02_generate_synthetic.py
+
+        - task_key: silver_gold
+          depends_on:
+            - task_key: ingest_openfda
+            - task_key: generate_synthetic
+          notebook_task:
+            notebook_path: ../src/03_silver_gold.py
+
+        - task_key: supplier_risk
+          depends_on:
+            - task_key: silver_gold
+          notebook_task:
+            notebook_path: ../src/04_supplier_risk.py
+
+        - task_key: model_stockout
+          depends_on:
+            - task_key: supplier_risk
+            - task_key: model_validation
+          notebook_task:
+            notebook_path: ../src/05_model_stockout.py
+
+        - task_key: model_validation
+          depends_on:
+            - task_key: silver_gold
+          notebook_task:
+            notebook_path: ../src/08_model_validation.py
+
+        - task_key: planning_mrp
+          depends_on:
+            - task_key: supplier_risk
+          notebook_task:
+            notebook_path: ../src/07_planning_mrp.py
+
+        - task_key: whatif
+          depends_on:
+            - task_key: supplier_risk
+          notebook_task:
+            notebook_path: ../src/06_whatif.py

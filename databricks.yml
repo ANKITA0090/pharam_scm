@@ -1,0 +1,28 @@
+# Supply Chain Disruption Prediction - Healthcare Edition
+# Databricks bundle (Declarative Automation Bundle)
+bundle:
+  name: pharma-scm
+
+include:
+  - resources/*.yml
+
+variables:
+  catalog:
+    description: Unity Catalog catalog for all project tables
+    default: ankita_behera
+  schema:
+    description: Schema for all project tables
+    default: pharma_scm
+  warehouse_id:
+    description: SQL warehouse for the dashboard (ankita_behera, 2X-Small)
+    default: 0c05ebc45a570011
+
+targets:
+  dev:
+    default: true
+    mode: development
+    workspace:
+      profile: diggibyte
+    variables:
+      catalog: ankita_behera
+      schema: pharma_scm
